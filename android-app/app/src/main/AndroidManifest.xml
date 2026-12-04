@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Optional cloud deep analysis (opt-in per request) and local VPN forwarding -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- High-priority anti-phishing alerts on Android 13+ -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keep Local DNS VPN shield active while user enables it -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@android:drawable/ic_lock_lock"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Layer 1: On-Device Notification Phishing Listener (SMS & Iranian Messengers) -->
+        <service
+            android:name=".service.SeparNotificationListenerService"
+            android:exported="false"
+            android:label="@string/service_notification_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Layer 2: Rootless Local DNS Filter VPN Service -->
+        <service
+            android:name=".service.SeparLocalVpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:label="@string/service_vpn_label"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local on-device DNS phishing filter without remote VPN tunnel" />
+        </service>
+
+        <!-- Layer 3: Pre-Install APK Warning Guard via AccessibilityService -->
+        <service
+            android:name=".service.SeparApkGuardAccessibilityService"
+            android:exported="false"
+            android:label="@string/service_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+    </application>
+</manifest>

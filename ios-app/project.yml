@@ -1,0 +1,49 @@
+name: SeparBanki
+options:
+  bundleIdPrefix: ir.separbanki
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: fa
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    SEPAR_API_BASE_URL: "https://your-separ-banki-domain.ir"
+
+targets:
+  SeparBanki:
+    type: application
+    platform: iOS
+    sources:
+      - path: SeparBanki
+      - path: Shared
+    info:
+      path: SeparBanki/Info.plist
+    dependencies:
+      - target: SeparBankiSMSFilter
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ir.separbanki.ios
+        INFOPLIST_KEY_CFBundleDisplayName: "سپر بانکی"
+
+  SeparBankiSMSFilter:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SeparBankiSMSFilter
+      - path: Shared
+    info:
+      path: SeparBankiSMSFilter/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ir.separbanki.ios.smsfilter
+        INFOPLIST_KEY_CFBundleDisplayName: "فیلتر پیامک سپر بانکی"
+
+  SeparBankiTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+      - path: Shared
+    dependencies:
+      - target: SeparBanki

@@ -1,0 +1,19 @@
+# Usage: copy .env.example to .env, set GEMINI_API_KEY / APP_ORIGIN, then: docker compose up -d --build
+# Optional host port override: put HOST_PORT=8080 in .env (container always listens on 3000)
+services:
+  separ-banki:
+    build: .
+    image: separ-banki:1.0.0
+    container_name: separ-banki
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+    ports:
+      - "${HOST_PORT:-3000}:3000"
+    volumes:
+      - separ_banki_data:/app/data
+
+volumes:
+  separ_banki_data:

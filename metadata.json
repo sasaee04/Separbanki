@@ -1,0 +1,6 @@
+{
+  "name": "سپر بانکی — محافظ هوشمند ضد فیشینگ بانکی",
+  "description": "نسخه پیش‌نمایش وب سپر بانکی برای بررسی محلی پیامک‌های فیشینگ، تشخیص درگاه جعلی شاپرک و محاسبه هش SHA-256 فایل‌های APK.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

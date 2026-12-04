@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>سپر بانکی — محافظ هوشمند ضد فیشینگ بانکی (نسخه پیش‌نمایش وب)</title>
+    <meta
+      name="description"
+      content="سپر بانکی ابزار فارسی و محلی برای بررسی پیامک‌های فیشینگ (ثنا، یارانه)، تشخیص درگاه جعلی شاپرک و محاسبه هش SHA-256 فایل‌های APK در مرورگر است."
+    />
+    <meta
+      name="keywords"
+      content="سپر بانکی, ضد فیشینگ, درگاه جعلی شاپرک, پیامک جعلی ثنا, بررسی فایل APK, امنیت بانکی ایران"
+    />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="سپر بانکی" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Canonical URL: change https://separbanki.ir to your real production domain (see README) -->
+    <link rel="canonical" href="https://separbanki.ir/" />
+
+    <!-- Open Graph -->
+    <meta property="og:title" content="سپر بانکی — محافظ هوشمند ضد فیشینگ بانکی" />
+    <meta
+      property="og:description"
+      content="بررسی محلی پیامک‌های فیشینگ، لینک‌های جعلی شاپرک و ثنا و هش واقعی SHA-256 فایل‌های APK بدون ارسال خودکار داده‌های شخصی."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fa_IR" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="سپر بانکی — محافظ هوشمند ضد فیشینگ بانکی" />
+    <meta
+      name="twitter:description"
+      content="بررسی فوری پیامک مشکوک، درگاه پرداخت شاپرک و فایل‌های APK در مرورگر."
+    />
+    <meta name="twitter:image" content="/pwa-512x512.png" />
+
+    <!-- Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "سپر بانکی — محافظ هوشمند ضد فیشینگ بانکی",
+        "inLanguage": "fa-IR",
+        "applicationCategory": "SecurityApplication",
+        "operatingSystem": "Web",
+        "description": "نسخه پیش‌نمایش وب سپر بانکی برای بررسی محلی پیامک‌های فیشینگ، لینک‌های جعلی شاپرک و فایل‌های APK."
+      }
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Anti-flash Dark Mode initializer -->
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('nava_appearance_settings_v1');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var mode = parsed && parsed.mode ? parsed.mode : 'light';
+          var prefersDark =
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+          if (parsed && parsed.scheduleEnabled && parsed.scheduleStart && parsed.scheduleEnd) {
+            var now = new Date();
+            var mins = now.getHours() * 60 + now.getMinutes();
+            var s = parsed.scheduleStart.split(':').map(Number);
+            var e = parsed.scheduleEnd.split(':').map(Number);
+            if (s.length === 2 && e.length === 2) {
+              var startM = s[0] * 60 + s[1];
+              var endM = e[0] * 60 + e[1];
+              var inSchedule =
+                startM <= endM
+                  ? mins >= startM && mins < endM
+                  : mins >= startM || mins < endM;
+              if (inSchedule) isDark = true;
+            }
+          }
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+          }
+          if (parsed && parsed.softContrast) {
+            document.documentElement.setAttribute('data-soft-contrast', 'true');
+          }
+          if (parsed && parsed.textSize) {
+            document.documentElement.setAttribute('data-text-size', parsed.textSize);
+          }
+          if (parsed && parsed.reduceMotion) {
+            document.documentElement.setAttribute('data-reduce-motion', 'true');
+          }
+        } catch (_) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased dark:bg-[#0B1120] dark:text-slate-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

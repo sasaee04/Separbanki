@@ -1,0 +1,4 @@
+-keep class ir.separbanki.app.security.** { *; }
+-keep class ir.separbanki.app.data.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**

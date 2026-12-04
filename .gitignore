@@ -1,0 +1,52 @@
+# Dependencies and package-manager caches
+node_modules/
+
+# Build outputs
+build/
+dist/
+dist-server/
+coverage/
+.playwright-cli/
+
+# Local environment and secrets (keep the example)
+.env
+.env.*
+!.env.example
+
+# Runtime data at repo root only (waitlist); do not ignore src/data/
+/data/
+*.log
+logs/
+*.log.*
+
+# Archives and AI Studio dumps
+_archive/
+.aistudio/
+*.zip
+
+# Android signing and local SDK config
+*.keystore
+*.jks
+keystore.properties
+local.properties
+.gradle/
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/app/release/
+android-app/app/debug/
+android-app/local.properties
+
+# iOS / Xcode
+ios-app/DerivedData/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

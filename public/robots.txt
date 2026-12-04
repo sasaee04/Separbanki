@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+# NOTE: replace https://separbanki.ir with your real production domain (see README).
+Sitemap: https://separbanki.ir/sitemap.xml
