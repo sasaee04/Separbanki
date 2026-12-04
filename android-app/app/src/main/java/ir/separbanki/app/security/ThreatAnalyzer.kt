@@ -33,85 +33,12 @@ data class AnalysisResult(
 
 /**
  * 100% on-device Iranian anti-phishing rules engine + real SHA-256 file hashing.
+ * Reads all rule tables from shared/rules/rules.v1.json via RulesRepository.
  */
 object ThreatAnalyzer {
-    private val suspiciousTlds = listOf(
-        ".xyz", ".top", ".online", ".site", ".click", ".club", ".shop",
-        ".buzz", ".tk", ".ml", ".ga", ".cf", ".gq", ".icu", ".vip", ".work"
-    )
-
-    private val shortenerDomains = listOf(
-        "bit.ly", "tinyurl.com", "yun.ir", "b2n.ir", "cutt.ly", "t.ly", "is.gd", "zil.ink"
-    )
-
     private val urlExtractRegex = Regex(
         """(?:https?://)?(?:www\.)?[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:/[^\s،؛]*)?""",
         RegexOption.IGNORE_CASE
-    )
-
-    private data class UrgencyRule(
-        val regex: Regex,
-        val label: String,
-        val detail: String,
-        val weight: Int
-    )
-
-    private val urgencyRules = listOf(
-        UrgencyRule(
-            Regex("""(مسدود|تعلیق|بسته\s*خواهد\s*شد|قطع\s*می[\u200c\s]?شود|ابطال\s*کارت|بلوکه)"""),
-            "ایجاد ترس و تهدید به مسدودی حساب",
-            "کلاهبرداران با تهدید به مسدودی فوری فرصت بررسی را از کاربر می‌گیرند.",
-            32
-        ),
-        UrgencyRule(
-            Regex("""(فوری|ظرف\s*\d+\s*ساعت|تا\s*امشب|آخرین\s*مهلت|اخطار\s*نهایی|همین\s*الان)"""),
-            "فشار زمانی و فوریت مصنوعی",
-            "عبارت‌های عجولانه نشانه کلاسیک مهندسی اجتماعی در پیامک‌های جعلی است.",
-            22
-        ),
-        UrgencyRule(
-            Regex("""(ابلاغیه|ثنا|شکواییه|احضاریه|قوه\s*قضاییه|دادگاه|پرونده\s*قضایی)"""),
-            "جعل ابلاغیه قضایی (ثنا)",
-            "ابلاغیه‌های رسمی ثنا هرگز همراه لینک مستقیم پرداخت یا فایل APK از خط شخصی ارسال نمی‌شوند.",
-            30
-        ),
-        UrgencyRule(
-            Regex("""(سهام\s*عدالت|یارانه|کالابرگ|واریز\s*سود|حمایت\s*معیشتی|بسته\s*پستی|مرسوله\s*پستی)"""),
-            "طعمه مالی یا بسته پستی",
-            "وعده سود سهام عدالت، یارانه یا پیگیری مرسوله پستی رایج‌ترین طعمه سرقت بانکی است.",
-            26
-        ),
-        UrgencyRule(
-            Regex("""(رمز\s*پویا|رمز\s*دوم|cvv2|شماره\s*کارت|اطلاعات\s*کارت|۲۰۰۰\s*تومان|۵۰۰۰\s*تومان|هزینه\s*ثبت)""", RegexOption.IGNORE_CASE),
-            "درخواست اطلاعات بانکی یا پرداخت خرد جعلی",
-            "درخواست پرداخت مبلغ اندک برای کشاندن کاربر به درگاه جعلی شاپرک طراحی می‌شود.",
-            28
-        ),
-        UrgencyRule(
-            Regex("""(\.apk|نصب\s*برنامه|فایل\s*نصب|اپلیکیشن\s*را\s*نصب)""", RegexOption.IGNORE_CASE),
-            "دعوت به نصب فایل APK خارج از فروشگاه رسمی",
-            "فایل‌های APK ارسالی در پیام‌رسان‌ها یکی از عوامل اصلی سرقت پیامک رمز پویا هستند.",
-            35
-        )
-    )
-
-    private val dangerousPermissions = mapOf(
-        "android.permission.READ_SMS" to Triple("خواندن پیامک‌ها (READ_SMS)", 42, true),
-        "READ_SMS" to Triple("خواندن پیامک‌ها (READ_SMS)", 42, true),
-        "android.permission.RECEIVE_SMS" to Triple("شنود پیامک ورودی (RECEIVE_SMS)", 35, true),
-        "RECEIVE_SMS" to Triple("شنود پیامک ورودی (RECEIVE_SMS)", 35, true),
-        "android.permission.SEND_SMS" to Triple("ارسال خودکار پیامک (SEND_SMS)", 30, true),
-        "SEND_SMS" to Triple("ارسال خودکار پیامک (SEND_SMS)", 30, true),
-        "android.permission.BIND_ACCESSIBILITY_SERVICE" to Triple("سرویس دسترسی‌پذیری (Accessibility)", 45, true),
-        "BIND_ACCESSIBILITY_SERVICE" to Triple("سرویس دسترسی‌پذیری (Accessibility)", 45, true),
-        "android.permission.SYSTEM_ALERT_WINDOW" to Triple("نمایش روی برنامه‌ها (Overlay)", 28, true),
-        "SYSTEM_ALERT_WINDOW" to Triple("نمایش روی برنامه‌ها (Overlay)", 28, true),
-        "android.permission.REQUEST_INSTALL_PACKAGES" to Triple("نصب برنامه‌های دیگر", 24, false),
-        "REQUEST_INSTALL_PACKAGES" to Triple("نصب برنامه‌های دیگر", 24, false),
-        "android.permission.READ_CONTACTS" to Triple("دسترسی به مخاطبین", 12, false),
-        "READ_CONTACTS" to Triple("دسترسی به مخاطبین", 12, false),
-        "android.permission.INTERNET" to Triple("اینترنت", 4, false),
-        "INTERNET" to Triple("اینترنت", 4, false)
     )
 
     fun sha256(bytes: ByteArray): String {
@@ -183,6 +110,7 @@ object ThreatAnalyzer {
     }
 
     fun analyzeUrl(rawUrl: String): AnalysisResult {
+        val rules = RulesRepository.activeRules
         val hostname = normalizeHostname(rawUrl)
             ?: return AnalysisResult(
                 mode = "url",
@@ -223,7 +151,7 @@ object ThreatAnalyzer {
         var riskScore = 0
         var impersonated: String? = null
 
-        for (brand in TrustedDomains.brandKeywords) {
+        for (brand in rules.brandKeywords) {
             if (hostname.contains(brand.keyword)) {
                 impersonated = brand.entity
                 signals.add(
@@ -241,20 +169,14 @@ object ThreatAnalyzer {
 
         if (impersonated == null) {
             val mainLabel = hostname.substringBefore('.')
-            val coreTargets = listOf(
-                Triple("shaparak", "شبکه شاپرک", "shaparak.ir"),
-                Triple("adliran", "سامانه ثنا", "adliran.ir"),
-                Triple("sahamedalat", "سهام عدالت", "sahamedalat.ir"),
-                Triple("digikala", "دیجی‌کالا", "digikala.com")
-            )
-            for ((label, entity, official) in coreTargets) {
-                val dist = levenshteinDistance(mainLabel, label)
+            for (target in rules.coreTypoTargets) {
+                val dist = levenshteinDistance(mainLabel, target.label)
                 if (dist in 1..2) {
-                    impersonated = entity
+                    impersonated = target.entity
                     signals.add(
                         ThreatSignal(
                             "LEVENSHTEIN_SPOOF",
-                            "تشابه نوشتاری خطرناک با $official",
+                            "تشابه نوشتاری خطرناک با ${target.official}",
                             "تغییر $dist حرف در نام دامنه برای فریب چشم شناسایی شد.",
                             52
                         )
@@ -265,7 +187,7 @@ object ThreatAnalyzer {
             }
         }
 
-        val matchedTld = suspiciousTlds.firstOrNull { hostname.endsWith(it) }
+        val matchedTld = rules.suspiciousTlds.firstOrNull { hostname.endsWith(it) }
         if (matchedTld != null) {
             signals.add(
                 ThreatSignal(
@@ -278,7 +200,7 @@ object ThreatAnalyzer {
             riskScore += 30
         }
 
-        if (shortenerDomains.any { hostname == it || hostname.endsWith(".$it") }) {
+        if (rules.shorteners.any { hostname == it || hostname.endsWith(".$it") }) {
             signals.add(
                 ThreatSignal(
                     "URL_SHORTENER",
@@ -367,6 +289,7 @@ object ThreatAnalyzer {
     }
 
     fun analyzeSms(message: String, sender: String = ""): AnalysisResult {
+        val rules = RulesRepository.activeRules
         val text = message.trim()
         val cleanSender = PiiRedactor.toLatinDigits(sender.trim())
         val signals = mutableListOf<ThreatSignal>()
@@ -390,9 +313,9 @@ object ThreatAnalyzer {
             riskScore += 38
         }
 
-        for (rule in urgencyRules) {
+        for (rule in rules.urgencyPatterns) {
             if (rule.regex.containsMatchIn(text)) {
-                signals.add(ThreatSignal("SMS_${signals.size + 1}", rule.label, rule.detail, rule.weight))
+                signals.add(ThreatSignal(rule.id, rule.label, rule.detail, rule.weight))
                 riskScore += rule.weight
             }
         }
@@ -490,18 +413,19 @@ object ThreatAnalyzer {
         permissions: List<String>,
         sha256Hex: String? = null
     ): AnalysisResult {
+        val rules = RulesRepository.activeRules
         val unique = permissions.distinct()
         val signals = mutableListOf<ThreatSignal>()
         var riskScore = 0
         var criticalCount = 0
 
         for (perm in unique) {
-            val info = dangerousPermissions[perm] ?: continue
-            if (info.third) criticalCount++
-            if (info.second >= 10) {
-                signals.add(ThreatSignal("PERM_$perm", info.first, "مجوز حساس درخواست‌شده توسط فایل APK.", info.second))
+            val info = rules.apkPermissionWeights[perm] ?: continue
+            if (info.critical) criticalCount++
+            if (info.riskWeight >= 10) {
+                signals.add(ThreatSignal("PERM_$perm", info.titleFa, info.reason, info.riskWeight))
             }
-            riskScore += info.second
+            riskScore += info.riskWeight
         }
 
         val hasReadSms = unique.any { it.endsWith("READ_SMS") || it.endsWith("RECEIVE_SMS") }
@@ -532,8 +456,7 @@ object ThreatAnalyzer {
             riskScore += 28
         }
 
-        val isBaitName = Regex("""(یارانه|ثنا|ابلاغیه|سهام\s*عدالت|پست|همسر|صیغه|فیلترشکن|کالابرگ)""")
-            .containsMatchIn(appName)
+        val isBaitName = rules.apkBaitRegex.containsMatchIn(appName)
         var impersonated: String? = null
         if (isBaitName && criticalCount > 0) {
             impersonated = "اپلیکیشن جعلی با نام خدمات عمومی/دولتی"
@@ -581,5 +504,15 @@ object ThreatAnalyzer {
             },
             sha256Hex = sha256Hex
         )
+    }
+
+    /**
+     * Detects genuine Iranian bank dynamic password (OTP / رمز پویا) messages for the opt-in OTP Shield heads-up.
+     */
+    fun isBankOtpNotification(message: String): Boolean {
+        val normalized = PiiRedactor.toLatinDigits(message)
+        return Regex("""(رمز\s*پویا|رمز\s*دوم\s*یکبار|کد\s*تأیید\s*تراکنش|OTP)""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(normalized) &&
+            Regex("""\b\d{5,8}\b""").containsMatchIn(normalized)
     }
 }

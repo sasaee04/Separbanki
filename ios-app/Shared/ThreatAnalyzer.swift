@@ -35,57 +35,8 @@ public struct AnalysisResult: Equatable {
 }
 
 /// 100% on-device Iranian anti-phishing analyzer for iOS app and offline ILMessageFilterExtension.
+/// Consumes the shared rule bundle (shared/rules/rules.v1.json) via RulesRepository.
 public enum ThreatAnalyzer {
-    public static let officialDomains: [(domain: String, entity: String)] = [
-        ("shaparak.ir", "شبکه الکترونیکی پرداخت کارت (شاپرک)"),
-        ("pep.co.ir", "پرداخت الکترونیک پاسارگاد"),
-        ("sadadpsp.ir", "پرداخت الکترونیک سداد"),
-        ("behpardakht.com", "به‌پرداخت ملت"),
-        ("sep.ir", "پرداخت الکترونیک سامان کیش"),
-        ("asanpardakht.ir", "آسان‌پرداخت"),
-        ("cbi.ir", "بانک مرکزی ایران"),
-        ("bmi.ir", "بانک ملی ایران"),
-        ("bankmellat.ir", "بانک ملت"),
-        ("bsi.ir", "بانک صادرات ایران"),
-        ("tejaratbank.ir", "بانک تجارت"),
-        ("banksepah.ir", "بانک سپه"),
-        ("bpi.ir", "بانک پاسارگاد"),
-        ("sb24.ir", "بانک سامان"),
-        ("blubank.com", "بلوبانک"),
-        ("wepod.ir", "ویپاد"),
-        ("adliran.ir", "سامانه ثنا (قوه قضاییه)"),
-        ("sana.adliran.ir", "سامانه ابلاغ قضایی ثنا"),
-        ("my.gov.ir", "پنجره ملی خدمات دولت هوشمند"),
-        ("gov.ir", "سامانه رسمی دولتی"),
-        ("fata.gov.ir", "پلیس فتا"),
-        ("post.ir", "شرکت ملی پست"),
-        ("sahamedalat.ir", "سامانه رسمی سهام عدالت"),
-        ("digikala.com", "دیجی‌کالا"),
-        ("snapp.ir", "اسنپ"),
-        ("divar.ir", "دیوار")
-    ]
-
-    private static let brandKeywords: [(keyword: String, entity: String, official: String)] = [
-        ("shaparak", "شبکه شاپرک", "shaparak.ir"),
-        ("adliran", "سامانه ثنا", "adliran.ir"),
-        ("sana", "سامانه ثنا", "sana.adliran.ir"),
-        ("eblagh", "ابلاغیه قضایی ثنا", "adliran.ir"),
-        ("saham", "سهام عدالت", "sahamedalat.ir"),
-        ("yarane", "سامانه یارانه", "my.gov.ir"),
-        ("kalabarg", "کالابرگ", "my.gov.ir"),
-        ("mellat", "بانک ملت", "bankmellat.ir"),
-        ("melli", "بانک ملی", "bmi.ir"),
-        ("post-ir", "شرکت ملی پست", "post.ir")
-    ]
-
-    private static let suspiciousTlds = [
-        ".xyz", ".top", ".online", ".site", ".click", ".club", ".shop",
-        ".buzz", ".tk", ".ml", ".ga", ".cf", ".gq", ".icu", ".vip", ".work"
-    ]
-
-    private static let shorteners = [
-        "bit.ly", "tinyurl.com", "yun.ir", "b2n.ir", "cutt.ly", "t.ly", "is.gd", "zil.ink"
-    ]
 
     public static func sha256(data: Data) -> String {
         let digest = SHA256.hash(data: data)
@@ -139,6 +90,7 @@ public enum ThreatAnalyzer {
     }
 
     public static func analyzeUrl(_ rawUrl: String) -> AnalysisResult {
+        let rules = RulesRepository.activeRules
         let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         let withProto = trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://")
             ? trimmed
@@ -161,7 +113,7 @@ public enum ThreatAnalyzer {
 
         let hostname = rawHost.hasPrefix("www.") ? String(rawHost.dropFirst(4)) : rawHost
 
-        if let official = officialDomains.first(where: { hostname == $0.domain || hostname.hasSuffix(".\($0.domain)") }) {
+        if let official = rules.trustedDomains.first(where: { hostname == $0.domain || hostname.hasSuffix(".\($0.domain)") }) {
             let isHttp = trimmed.lowercased().hasPrefix("http://")
             let score = isHttp ? 28 : 4
             return AnalysisResult(
@@ -171,7 +123,7 @@ public enum ThreatAnalyzer {
                 headline: isHttp ? "دامنه رسمی با اتصال ناامن" : "لینک امن و رسمی تأیید شد",
                 summary: "دامنه \(hostname) متعلق به \(official.entity) است.",
                 impersonatedEntity: nil,
-                signals: [ThreatSignal(id: "OFFICIAL", label: "دامنه رسمی (\(official.entity))", detail: "تأییدشده در فهرست رسمی سپر بانکی.", weight: isHttp ? 28 : 0)],
+                signals: [ThreatSignal(id: isHttp ? "INSECURE_HTTP" : "OFFICIAL", label: isHttp ? "پروتکل ناامن HTTP" : "دامنه رسمی (\(official.entity))", detail: "تأییدشده در فهرست رسمی سپر بانکی.", weight: isHttp ? 28 : 0)],
                 recommendedAction: "همچنان هنگام پرداخت قفل HTTPS و پسوند shaparak.ir را بررسی کنید.",
                 extractedUrls: [trimmed]
             )
@@ -181,7 +133,7 @@ public enum ThreatAnalyzer {
         var riskScore = 0
         var impersonated: String?
 
-        for brand in brandKeywords where hostname.contains(brand.keyword) {
+        for brand in rules.brandKeywords where hostname.contains(brand.keyword) {
             impersonated = brand.entity
             signals.append(ThreatSignal(id: "BRAND", label: "جعل نام \(brand.entity)", detail: "دامنه رسمی \(brand.official) نیست.", weight: 55))
             riskScore += 55
@@ -190,25 +142,40 @@ public enum ThreatAnalyzer {
 
         if impersonated == nil {
             let mainLabel = hostname.components(separatedBy: ".").first ?? ""
-            for (target, entity, official) in [("shaparak", "شبکه شاپرک", "shaparak.ir"), ("adliran", "سامانه ثنا", "adliran.ir")] {
-                let dist = levenshteinDistance(mainLabel, target)
+            for target in rules.coreTypoTargets {
+                let dist = levenshteinDistance(mainLabel, target.label)
                 if dist > 0 && dist <= 2 {
-                    impersonated = entity
-                    signals.append(ThreatSignal(id: "TYPO", label: "تشابه نوشتاری با \(official)", detail: "تغییر \(dist) حرف برای فریب چشم.", weight: 52))
+                    impersonated = target.entity
+                    signals.append(ThreatSignal(id: "TYPO", label: "تشابه نوشتاری با \(target.official)", detail: "تغییر \(dist) حرف برای فریب چشم.", weight: 52))
                     riskScore += 52
                     break
                 }
             }
         }
 
-        if let tld = suspiciousTlds.first(where: { hostname.hasSuffix($0) }) {
+        if let tld = rules.suspiciousTlds.first(where: { hostname.hasSuffix($0) }) {
             signals.append(ThreatSignal(id: "TLD", label: "پسوند دامنه پرخطر (\(tld))", detail: "نهادهای بانکی ایران از این پسوند استفاده نمی‌کنند.", weight: 30))
             riskScore += 30
         }
 
-        if shorteners.contains(where: { hostname == $0 || hostname.hasSuffix(".\($0)") }) {
+        if rules.shorteners.contains(where: { hostname == $0 || hostname.hasSuffix(".\($0)") }) {
             signals.append(ThreatSignal(id: "SHORT", label: "لینک کوتاه‌شده", detail: "مقصد واقعی لینک پنهان شده است.", weight: 32))
             riskScore += 32
+        }
+
+        if hostname.range(of: #"^\d{1,3}(?:\.\d{1,3}){3}$"#, options: .regularExpression) != nil {
+            signals.append(ThreatSignal(id: "RAW_IP", label: "استفاده از آدرس IP به جای دامنه رسمی", detail: "درگاه‌های پرداخت معتبر هرگز روی IP عددی نیستند.", weight: 48))
+            riskScore += 48
+        }
+
+        if trimmed.range(of: #"\.apk(\?|$)"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            signals.append(ThreatSignal(id: "DIRECT_APK", label: "لینک دانلود مستقیم فایل APK", detail: "دانلود مستقیم فایل نصبی اندروید از لینک ناشناس پرخطر است.", weight: 45))
+            riskScore += 45
+        }
+
+        if hostname.range(of: #"(pay|bank|card|ir-|gov-|portal|login|verify)"#, options: [.regularExpression, .caseInsensitive]) != nil && !hostname.hasSuffix(".ir") {
+            signals.append(ThreatSignal(id: "BANK_SLUG", label: "واژگان بانکی در دامنه غیرایرانی", detail: "ترکیب واژه‌های پرداخت خارج از بستر رسمی کشور.", weight: 24))
+            riskScore += 24
         }
 
         if signals.isEmpty {
@@ -232,6 +199,7 @@ public enum ThreatAnalyzer {
     }
 
     public static func analyzeSms(message: String, sender: String = "") -> AnalysisResult {
+        let rules = RulesRepository.activeRules
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanSender = PiiRedactor.toLatinDigits(sender.trimmingCharacters(in: .whitespacesAndNewlines))
             .replacingOccurrences(of: " ", with: "")
@@ -249,25 +217,22 @@ public enum ThreatAnalyzer {
             riskScore += 38
         }
 
-        let patterns: [(pattern: String, label: String, weight: Int)] = [
-            (#"(مسدود|تعلیق|بسته\s*خواهد\s*شد|ابطال\s*کارت)"#, "تهدید به مسدودی حساب", 32),
-            (#"(فوری|ظرف\s*\d+\s*ساعت|تا\s*امشب|آخرین\s*مهلت)"#, "فشار زمانی مصنوعی", 22),
-            (#"(ابلاغیه|ثنا|شکواییه|قوه\s*قضاییه)"#, "جعل ابلاغیه ثنا", 30),
-            (#"(سهام\s*عدالت|یارانه|کالابرگ|مرسوله\s*پستی)"#, "طعمه یارانه یا مرسوله پستی", 26),
-            (#"(رمز\s*پویا|رمز\s*دوم|cvv2|۲۰۰۰\s*تومان|۵۰۰۰\s*تومان)"#, "درخواست اطلاعات بانکی یا پرداخت خرد", 28),
-            (#"(\.apk|نصب\s*برنامه|فایل\s*نصب)"#, "دعوت به نصب فایل ناشناس", 35)
-        ]
-
-        for (idx, item) in patterns.enumerated() {
-            if text.range(of: item.pattern, options: [.regularExpression, .caseInsensitive]) != nil {
-                signals.append(ThreatSignal(id: "SMS_\(idx)", label: item.label, detail: "نشانه مهندسی اجتماعی در پیامک.", weight: item.weight))
+        for item in rules.urgencyPatterns {
+            var opts: String.CompareOptions = [.regularExpression]
+            if item.caseInsensitive {
+                opts.insert(.caseInsensitive)
+            }
+            if text.range(of: item.pattern, options: opts) != nil {
+                signals.append(ThreatSignal(id: item.id, label: item.label, detail: item.detail, weight: item.weight))
                 riskScore += item.weight
             }
         }
 
         let urls = extractUrls(from: text)
+        var maxUrlScore = 0
         for url in urls {
             let urlRes = analyzeUrl(url)
+            if urlRes.riskScore > maxUrlScore { maxUrlScore = urlRes.riskScore }
             if impersonated == nil { impersonated = urlRes.impersonatedEntity }
             if urlRes.verdict == .dangerous {
                 signals.append(ThreatSignal(id: "URL_\(url)", label: "لینک فیشینگ داخل پیام", detail: urlRes.summary, weight: 42))
@@ -281,12 +246,16 @@ public enum ThreatAnalyzer {
         let normalizedText = PiiRedactor.toLatinDigits(text)
         let genuineBankAlert = normalizedText.range(of: #"(برداشت|واریز|مانده|رمز\s*پویا\s*[:：]?\s*\d{5,8})"#, options: .regularExpression) != nil
             && urls.isEmpty
+            && !text.lowercased().contains(".apk")
             && !isPersonalMobile
             && text.range(of: #"(مسدود|کلیک|لینک|نصب)"#, options: .regularExpression) == nil
 
         if genuineBankAlert {
             riskScore = min(riskScore, 8)
             signals = [ThreatSignal(id: "GENUINE", label: "پیامک رسمی بانکی بدون لینک", detail: "نشانه فیشینگ یافت نشد.", weight: 0)]
+            impersonated = nil
+        } else if !urls.isEmpty && maxUrlScore <= 10 && riskScore < 30 && !isPersonalMobile {
+            riskScore = min(riskScore, 12)
             impersonated = nil
         }
 
@@ -306,6 +275,62 @@ public enum ThreatAnalyzer {
             signals: signals,
             recommendedAction: verdict == .dangerous ? "پیام را حذف کنید و روی لینک آن نزنید." : "هرگز رمز پویا را در اختیار دیگران قرار ندهید.",
             extractedUrls: urls
+        )
+    }
+
+    public static func analyzeApk(appName: String, packageName: String, permissions: [String]) -> AnalysisResult {
+        let rules = RulesRepository.activeRules
+        let unique = Array(Set(permissions))
+        var signals: [ThreatSignal] = []
+        var riskScore = 0
+        var criticalCount = 0
+
+        for perm in unique {
+            let shortName = perm.replacingOccurrences(of: "android.permission.", with: "")
+            guard let info = rules.apkPermissionWeights[shortName] else { continue }
+            if info.critical { criticalCount += 1 }
+            if info.riskWeight >= 10 {
+                signals.append(ThreatSignal(id: "PERM_\(shortName)", label: info.titleFa, detail: info.reason, weight: info.riskWeight))
+            }
+            riskScore += info.riskWeight
+        }
+
+        let hasReadSms = unique.contains { $0.hasSuffix("READ_SMS") || $0.hasSuffix("RECEIVE_SMS") }
+        let hasInternet = unique.contains { $0.hasSuffix("INTERNET") }
+        if hasReadSms && hasInternet {
+            signals.append(ThreatSignal(id: "OTP_STEALER", label: "الگوی سرقت رمز پویا", detail: "ترکیب خواندن پیامک + اینترنت.", weight: 30))
+            riskScore += 30
+        }
+
+        let hasA11y = unique.contains { $0.hasSuffix("BIND_ACCESSIBILITY_SERVICE") }
+        let hasOverlay = unique.contains { $0.hasSuffix("SYSTEM_ALERT_WINDOW") }
+        if hasA11y && hasOverlay {
+            signals.append(ThreatSignal(id: "REMOTE_TAKEOVER", label: "کنترل کامل صفحه", detail: "ترکیب Accessibility + Overlay.", weight: 28))
+            riskScore += 28
+        }
+
+        let isBaitName = appName.range(of: rules.apkBaitRegex, options: .regularExpression) != nil
+        if isBaitName && criticalCount > 0 {
+            signals.append(ThreatSignal(id: "BAIT_APK", label: "تضاد نام برنامه با مجوزهای حساس", detail: "نام فریبنده همراه مجوز حساس.", weight: 25))
+            riskScore += 25
+        }
+
+        if signals.isEmpty {
+            signals.append(ThreatSignal(id: "SAFE_PERMS", label: "مجوزها در محدوده عادی است", detail: "مجوز خطرناک بانکی یافت نشد.", weight: 0))
+        }
+
+        let finalScore = min(100, riskScore)
+        let verdict = scoreToVerdict(finalScore)
+        return AnalysisResult(
+            mode: "apk",
+            verdict: verdict,
+            riskScore: finalScore,
+            headline: verdict == .dangerous ? "هشدار! اپلیکیشن مخرب شناسایی شد" : (verdict == .suspicious ? "نیاز به بررسی" : "مجوزهای عادی"),
+            summary: "تحلیل \(packageName) با \(unique.count) مجوز انجام شد.",
+            impersonatedEntity: isBaitName && criticalCount > 0 ? "اپلیکیشن جعلی خدمات دولتی" : nil,
+            signals: signals,
+            recommendedAction: verdict == .dangerous ? "این فایل APK را نصب نکنید." : "اپلیکیشن‌ها را فقط از فروشگاه معتبر دریافت کنید.",
+            extractedUrls: []
         )
     }
 }

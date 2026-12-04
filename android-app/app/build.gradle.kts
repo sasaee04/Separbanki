@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -12,21 +21,46 @@ android {
         applicationId = "ir.separbanki.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Configure your deployed Separ Banki backend origin via gradle.properties or CI
+        // Configure your deployed Separ Banki backend origin via gradle.properties or CI (-PSEPAR_API_BASE_URL=...)
         val apiBaseUrl = (project.findProperty("SEPAR_API_BASE_URL") as String?)
             ?: "https://your-separ-banki-domain.ir"
+        val privacyPolicyUrl = (project.findProperty("SEPAR_PRIVACY_POLICY_URL") as String?)
+            ?: "https://separbanki.ir/#privacy"
+        // Optional speed-bump key matching server MOBILE_APP_SECRET. Never treat a mobile client key as a true secret.
+        val mobileAppKey = (project.findProperty("SEPAR_MOBILE_APP_KEY") as String?)
+            ?: ""
+
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("String", "PRIVACY_POLICY_URL", "\"$privacyPolicyUrl\"")
+        buildConfigField("String", "MOBILE_APP_KEY", "\"$mobileAppKey\"")
+    }
+
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            create("release") {
+                val storePath = keystoreProps.getProperty("storeFile", "")
+                if (storePath.isNotBlank()) {
+                    storeFile = rootProject.file(storePath)
+                }
+                storePassword = keystoreProps.getProperty("storePassword", "")
+                keyAlias = keystoreProps.getProperty("keyAlias", "")
+                keyPassword = keystoreProps.getProperty("keyPassword", "")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (keystorePropsFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -46,6 +80,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 }
 
@@ -68,5 +106,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

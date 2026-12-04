@@ -17,13 +17,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import ir.separbanki.app.data.ThreatHistoryStore
 import ir.separbanki.app.security.AnalysisResult
+import ir.separbanki.app.security.RulesRepository
 import ir.separbanki.app.security.ThreatAnalyzer
 import ir.separbanki.app.service.AlertNotifier
 import ir.separbanki.app.service.SeparLocalVpnService
 import ir.separbanki.app.ui.SeparBankiApp
 import ir.separbanki.app.ui.theme.SeparBankiTheme
+import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -53,7 +56,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ThreatHistoryStore.init(this)
+        RulesRepository.init(this)
         AlertNotifier.ensureChannels(this)
+
+        // Non-blocking signed rule bundle refresh (fails closed to bundled rules if offline or unsigned)
+        lifecycleScope.launch {
+            RulesRepository.refreshInBackground(applicationContext)
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(

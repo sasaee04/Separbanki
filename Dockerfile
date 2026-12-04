@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# NOTE: Node 22 is required by dependencies (@google/genai >=22, vitest ^22.12); node:20 is not supported.
+# NOTE: Node 22 is required by dependencies (@google/genai, vitest, and built-in node:sqlite).
 # ---------- Stage 1: build (frontend + bundled server) ----------
 FROM node:22-alpine AS build
 WORKDIR /app
@@ -21,13 +21,14 @@ ENV NODE_ENV=production \
     PORT=3000
 WORKDIR /app
 
-# Non-root user + writable data dir (waitlist.json is written to /app/data)
+# Non-root user + writable data dir (separ-banki.sqlite is persisted under /app/data)
 RUN addgroup -S app && adduser -S app -G app \
     && mkdir -p /app/data && chown -R app:app /app
 
 COPY --from=prod-deps --chown=app:app /app/node_modules ./node_modules
 COPY --from=build --chown=app:app /app/dist ./dist
 COPY --from=build --chown=app:app /app/dist-server ./dist-server
+COPY --from=build --chown=app:app /app/shared/rules ./shared/rules
 COPY --chown=app:app package.json ./
 
 USER app

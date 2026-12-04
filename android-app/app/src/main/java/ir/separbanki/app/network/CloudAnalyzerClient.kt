@@ -22,7 +22,11 @@ data class CloudAnalysisResponse(
 
 /**
  * Optional, opt-in per-request client for the Separ Banki Express backend (/api/analyze-threat).
- * Always enforces client-side PII redaction and explicit consentConfirmed=true.
+ * - Always enforces client-side PII redaction and explicit consentConfirmed=true.
+ * - Obtains a short-lived HMAC-signed X-Separ-Client session token from POST /api/session
+ *   and stores it in RAM only (never persisted to SharedPreferences).
+ * - If MOBILE_APP_KEY is set at build time, it is sent as X-Separ-App-Key (honestly a speed bump,
+ *   not a true secret on a client device).
  */
 object CloudAnalyzerClient {
     private val client = OkHttpClient.Builder()
@@ -31,6 +35,12 @@ object CloudAnalyzerClient {
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    @Volatile
+    private var cachedToken: String? = null
+
+    @Volatile
+    private var cachedTokenExpiresAtMs: Long = 0L
 
     suspend fun analyzeRedactedSms(
         rawMessage: String,
@@ -45,7 +55,7 @@ object CloudAnalyzerClient {
             put("channel", channel)
             put("consentConfirmed", true)
         }
-        executeRequest(body)
+        executeAuthenticatedRequest(body)
     }
 
     suspend fun analyzeUrl(url: String): Result<CloudAnalysisResponse> = withContext(Dispatchers.IO) {
@@ -54,7 +64,7 @@ object CloudAnalyzerClient {
             put("content", url.trim())
             put("consentConfirmed", true)
         }
-        executeRequest(body)
+        executeAuthenticatedRequest(body)
     }
 
     suspend fun analyzeApkMetadata(
@@ -71,18 +81,66 @@ object CloudAnalyzerClient {
             if (!sha256.isNullOrBlank()) put("sha256", sha256)
             put("consentConfirmed", true)
         }
-        executeRequest(body)
+        executeAuthenticatedRequest(body)
     }
 
-    private fun executeRequest(payload: JSONObject): Result<CloudAnalysisResponse> {
+    private fun obtainSessionToken(forceRefresh: Boolean = false): String {
+        val now = System.currentTimeMillis()
+        val existing = cachedToken
+        if (!forceRefresh && existing != null && now < cachedTokenExpiresAtMs - 15_000L) {
+            return existing
+        }
+
+        val sessionUrl = BuildConfig.API_BASE_URL.trimEnd('/') + "/api/session"
+        val body = JSONObject().apply {
+            put("clientType", "android")
+        }
+        val reqBuilder = Request.Builder()
+            .url(sessionUrl)
+            .post(body.toString().toRequestBody(jsonMediaType))
+
+        if (BuildConfig.MOBILE_APP_KEY.isNotBlank()) {
+            reqBuilder.header("X-Separ-App-Key", BuildConfig.MOBILE_APP_KEY)
+        }
+
+        client.newCall(reqBuilder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val errMsg = runCatching { JSONObject(text).optString("error") }
+                    .getOrNull()
+                    .orEmpty()
+                    .ifBlank { "دریافت نشست موقت تحلیل ابری ناموفق بود (کد ${response.code})." }
+                throw IllegalStateException(errMsg)
+            }
+            val json = JSONObject(text)
+            val token = json.optString("token")
+            val ttlSec = json.optLong("expiresInSeconds", 900L)
+            if (token.isBlank()) {
+                throw IllegalStateException("توکن نشست معتبر از سرور دریافت نشد.")
+            }
+            cachedToken = token
+            cachedTokenExpiresAtMs = System.currentTimeMillis() + ttlSec * 1000L
+            return token
+        }
+    }
+
+    private fun executeAuthenticatedRequest(payload: JSONObject, retried: Boolean = false): Result<CloudAnalysisResponse> {
         return try {
+            val token = obtainSessionToken(forceRefresh = retried)
             val endpoint = BuildConfig.API_BASE_URL.trimEnd('/') + "/api/analyze-threat"
             val request = Request.Builder()
                 .url(endpoint)
+                .header("X-Separ-Client", token)
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
 
             client.newCall(request).execute().use { response ->
+                if (response.code == 401 && !retried) {
+                    cachedToken = null
+                    cachedTokenExpiresAtMs = 0L
+                    return executeAuthenticatedRequest(payload, retried = true)
+                }
+
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val errMsg = runCatching { JSONObject(text).optString("error") }
@@ -102,7 +160,9 @@ object CloudAnalyzerClient {
                     )
                 )
             }
-        } catch (e: Exception) {
+        } catch (e: IllegalStateException) {
+            Result.failure(e)
+        } catch (_: Exception) {
             Result.failure(
                 IllegalStateException("خطا در اتصال به سرور ابری. لطفاً آدرس API_BASE_URL و اینترنت را بررسی کنید.")
             )

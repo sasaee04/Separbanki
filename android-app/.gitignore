@@ -1,0 +1,17 @@
+# Android Studio / Gradle build artifacts
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+local.properties
+captures/
+.cxx/
+
+# Signing secrets (NEVER commit real keystores or passwords)
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+!app/src/main/assets/rules.pub.pem

@@ -2,6 +2,7 @@ package ir.separbanki.app.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -51,15 +53,40 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ir.separbanki.app.BuildConfig
+import ir.separbanki.app.data.DnsUpstreamPreset
 import ir.separbanki.app.data.ThreatHistoryStore
 import ir.separbanki.app.network.CloudAnalysisResponse
 import ir.separbanki.app.network.CloudAnalyzerClient
 import ir.separbanki.app.security.AnalysisResult
 import ir.separbanki.app.security.PiiRedactor
+import ir.separbanki.app.security.RulesRepository
 import ir.separbanki.app.security.ThreatAnalyzer
 import ir.separbanki.app.security.ThreatVerdict
 import ir.separbanki.app.service.SeparLocalVpnService
 import kotlinx.coroutines.launch
+
+private enum class DisclosureType(
+    val key: String,
+    val titleFa: String,
+    val bodyFa: String
+) {
+    NOTIFICATION(
+        key = "notif",
+        titleFa = "اطلاع‌رسانی شفاف پیش از دسترسی اعلان‌ها",
+        bodyFa = "سپر بانکی برای تشخیص لینک‌های فیشینگ در پیامک و پیام‌رسان‌ها (ایتا، روبیکا، بله، تلگرام، واتساپ) و نمایش هشدار ایمنی رمز پویا، متن اعلان‌های دریافتی را صرفاً به‌صورت ۱۰۰٪ محلی روی گوشی بررسی می‌کند.\n\nهیچ پیامکی به‌طور خودکار به سرور ارسال نمی‌شود و تاریخچه فقط روی گوشی ذخیره می‌گردد. هر زمان می‌توانید این دسترسی را از تنظیمات اندروید لغو کنید."
+    ),
+    VPN(
+        key = "vpn",
+        titleFa = "اطلاع‌رسانی شفاف پیش از فعال‌سازی فیلتر محلی DNS (VpnService)",
+        bodyFa = "سپر بانکی از سرویس VpnService اندروید صرفاً برای فیلتر محلی درخواست‌های DNS (IPv4 و IPv6) روی گوشی استفاده می‌کند و تونل VPN از راه دور ایجاد نمی‌نماید.\n\nدرخواست‌های دامنه‌های امن به سرور DNS انتخابی شما (پیش‌فرض اپراتور/سیستم، Cloudflare، Google، Quad9 یا دلخواه) هدایت می‌شوند. اگر Private DNS اندروید یا DoH مرورگر فعال باشد، بخشی از درخواست‌ها از این فیلتر عبور نمی‌کند."
+    ),
+    ACCESSIBILITY(
+        key = "a11y",
+        titleFa = "اطلاع‌رسانی شفاف پیش از دسترسی سرویس دسترسی‌پذیری (Accessibility)",
+        bodyFa = "سپر بانکی از سرویس دسترسی‌پذیری صرفاً روی صفحه نصب‌کننده بسته اندروید (Package Installer) برای شناسایی عناوین فریبنده (مانند یارانه، ثنا، سهام عدالت)، بازگشت از صفحه نصب و نمایش هشدار تمام‌صفحه استفاده می‌کند.\n\nهیچ داده دیگری از سایر برنامه‌ها خوانده یا به سرور ارسال نمی‌شود. توجه: اندروید اجازه مسدودسازی پنهان نصب را نمی‌دهد و رفتار این قابلیت بسته به برند گوشی متفاوت است."
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,10 +98,16 @@ fun SeparBankiApp(
     val context = LocalContext.current
     val records by ThreatHistoryStore.records.collectAsState()
     val darkMode by ThreatHistoryStore.darkMode.collectAsState()
+    val dnsPreset by ThreatHistoryStore.dnsPreset.collectAsState()
+    val customDnsIp by ThreatHistoryStore.customDnsIp.collectAsState()
+    val otpShieldEnabled by ThreatHistoryStore.otpShieldEnabled.collectAsState()
+    val otp30sPauseEnabled by ThreatHistoryStore.otp30sVpnPauseEnabled.collectAsState()
     val vpnRunning by SeparLocalVpnService.isRunning.collectAsState()
     val vpnBlocked by SeparLocalVpnService.blockedDomainsCount.collectAsState()
+    val lastUpstream by SeparLocalVpnService.lastActiveUpstream.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    var pendingDisclosure by remember { mutableStateOf<DisclosureType?>(null) }
 
     Scaffold(
         topBar = {
@@ -125,7 +158,24 @@ fun SeparBankiApp(
                 context = context,
                 vpnRunning = vpnRunning,
                 vpnBlocked = vpnBlocked,
-                onToggleVpn = onRequestToggleVpn,
+                lastUpstream = lastUpstream,
+                onRequestNotificationAccess = {
+                    pendingDisclosure = DisclosureType.NOTIFICATION
+                },
+                onToggleVpn = { enable ->
+                    if (enable) {
+                        if (ThreatHistoryStore.isDisclosureAccepted(context, DisclosureType.VPN.key)) {
+                            onRequestToggleVpn(true)
+                        } else {
+                            pendingDisclosure = DisclosureType.VPN
+                        }
+                    } else {
+                        onRequestToggleVpn(false)
+                    }
+                },
+                onRequestAccessibilityAccess = {
+                    pendingDisclosure = DisclosureType.ACCESSIBILITY
+                },
                 recordsCount = records.size,
                 dangerousCount = records.count { it.verdict == ThreatVerdict.DANGEROUS }
             )
@@ -140,9 +190,49 @@ fun SeparBankiApp(
                 modifier = Modifier.padding(padding),
                 context = context,
                 darkMode = darkMode,
+                dnsPreset = dnsPreset,
+                customDnsIp = customDnsIp,
+                otpShieldEnabled = otpShieldEnabled,
+                otp30sPauseEnabled = otp30sPauseEnabled,
                 recordsCount = records.size
             )
         }
+    }
+
+    pendingDisclosure?.let { disclosure ->
+        AlertDialog(
+            onDismissRequest = { pendingDisclosure = null },
+            title = { Text(disclosure.titleFa, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(disclosure.bodyFa, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { openPrivacyPolicy(context) }) {
+                        Text("مطالعه سیاست حریم خصوصی سپر بانکی")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    ThreatHistoryStore.markDisclosureAccepted(context, disclosure.key)
+                    pendingDisclosure = null
+                    when (disclosure) {
+                        DisclosureType.NOTIFICATION ->
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        DisclosureType.VPN ->
+                            onRequestToggleVpn(true)
+                        DisclosureType.ACCESSIBILITY ->
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                }) {
+                    Text("موافقم و ادامه")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDisclosure = null }) {
+                    Text("فعلاً نه")
+                }
+            }
+        )
     }
 }
 
@@ -152,11 +242,15 @@ private fun DashboardScreen(
     context: Context,
     vpnRunning: Boolean,
     vpnBlocked: Int,
+    lastUpstream: String,
+    onRequestNotificationAccess: () -> Unit,
     onToggleVpn: (Boolean) -> Unit,
+    onRequestAccessibilityAccess: () -> Unit,
     recordsCount: Int,
     dangerousCount: Int
 ) {
     val notifEnabled = remember(context) { isNotificationListenerEnabled(context) }
+    val rulesVersion = remember { runCatching { RulesRepository.activeRules.version }.getOrDefault(1) }
 
     LazyColumn(
         modifier = modifier
@@ -168,12 +262,12 @@ private fun DashboardScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "وضعیت محافظت روی دستگاه (اندروید)",
+                        "وضعیت محافظت روی دستگاه (اندروید — نسخه آزمایشی)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "تحلیل محلی ۱۰۰٪ روی گوشی شما انجام می‌شود. تا زمانی که خودتان تحلیل ابری را تأیید نکنید، هیچ پیامکی به سرور ارسال نمی‌گردد.",
+                        "تحلیل محلی ۱۰۰٪ روی گوشی با مجموعه قوانین مشترک (نسخه $rulesVersion) انجام می‌شود. بدون رضایت شما هیچ پیامکی به سرور ارسال نمی‌گردد.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Row(
@@ -191,59 +285,69 @@ private fun DashboardScreen(
             }
         }
 
-        // Layer 1: Notification Listener
+        // Layer 1: Notification Listener + Honest OTP Shield
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("۱. سپر اعلان پیامک و پیام‌رسان‌ها", fontWeight = FontWeight.Bold)
+                    Text("۱. سپر اعلان پیامک، پیام‌رسان‌ها و یادآور رمز پویا", fontWeight = FontWeight.Bold)
                     Text(
-                        "پایش محلی پیام‌های پیامک، ایتا، روبیکا، بله، تلگرام و واتساپ روی دستگاه بدون ارسال به سرور.",
+                        "پایش محلی پیام‌های پیامک، ایتا، روبیکا، بله، تلگرام و واتساپ روی دستگاه بدون نیاز به مجوز READ_SMS و نمایش هشدار ایمنی هنگام دریافت رمز پویا.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    }) {
-                        Text(if (notifEnabled) "دسترسی اعلان فعال است (تنظیمات)" else "فعال‌سازی دسترسی اعلان‌ها")
+                    OutlinedButton(onClick = onRequestNotificationAccess) {
+                        Text(if (notifEnabled) "دسترسی اعلان فعال است (مدیریت)" else "فعال‌سازی با اطلاع‌رسانی شفاف")
                     }
                 }
             }
         }
 
-        // Layer 2: Rootless Local VPN DNS Filter
+        // Layer 2: Rootless Local VPN DNS Filter (IPv4 + IPv6)
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("۲. فیلتر محلی DNS ضد فیشینگ (بدون روت)", fontWeight = FontWeight.Bold)
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("۲. فیلتر محلی DNS ضد فیشینگ (IPv4 و IPv6)", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (vpnRunning) "فعال · $vpnBlocked دامنه مسدود شده · سرور بالادستی: $lastUpstream"
+                                else "مسدودسازی دامنه‌های جعلی شاپرک و ثنا پیش از باز شدن در مرورگر (بدون تونل خارجی)",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(checked = vpnRunning, onCheckedChange = onToggleVpn)
+                    }
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0x18D97706)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text(
-                            if (vpnRunning) "فعال روی گوشی · $vpnBlocked دامنه جعلی مسدود شده"
-                            else "مسدودسازی دامنه‌های جعلی شاپرک و ثنا پیش از باز شدن در مرورگر",
-                            style = MaterialTheme.typography.bodySmall
+                            "توجه صادقانه درباره Private DNS و DoH: اگر «DNS خصوصی» اندروید (Private DNS) یا DNS-over-HTTPS در کروم/فایرفاکس روشن باشد، درخواست‌های DNS مرورگر ممکن است از این فیلتر محلی عبور نکنند. برای اثرگذاری کامل، Private DNS را در تنظیمات شبکه روی «خودکار» یا «خاموش» بگذارید.",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(10.dp)
                         )
                     }
-                    Switch(checked = vpnRunning, onCheckedChange = onToggleVpn)
                 }
             }
         }
 
-        // Layer 3: Accessibility APK Guard
+        // Layer 3: Accessibility APK Guard + Post-Install Permission Audit
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("۳. نگهبان پیش از نصب فایل‌های APK", fontWeight = FontWeight.Bold)
+                    Text("۳. نگهبان نصب APK و ممیزی پس از نصب", fontWeight = FontWeight.Bold)
                     Text(
-                        "هشدار فوری هنگام باز شدن صفحه نصب فایل‌های مشکوک (یارانه، ثنا، کالابرگ). صرفاً محدود به صفحه Package Installer.",
+                        "هشدار تمام‌صفحه و بازگشت از صفحه نصب هنگام مشاهده عناوین فریبنده (یارانه/ثنا/کالابرگ) به همراه بررسی خودکار مجوزهای پرخطر بلافاصله پس از نصب هر برنامه با دکمه حذف فوری.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }) {
+                    Text(
+                        "نکته: اندروید اجازه مسدودسازی پنهان نصب را نمی‌دهد و عملکرد سرویس دسترسی‌پذیری در برندهای مختلف (سامسونگ، شیائومی و...) ممکن است متفاوت باشد.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    OutlinedButton(onClick = onRequestAccessibilityAccess) {
                         Text("تنظیمات سرویس دسترسی‌پذیری")
                     }
                 }
@@ -425,7 +529,7 @@ private fun AnalyzerScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "پیش از ارسال، اطلاعات شخصی (شماره کارت، شبا، تلفن، کد ملی، رمز پویا، مبالغ و نام‌ها) روی گوشی شما حذف می‌شوند و لینک‌ها سالم می‌مانند."
+                        "پیش از ارسال، اطلاعات شخصی (شماره کارت، شبا، تلفن، کد ملی، رمز پویا، مبالغ و نام‌ها) روی گوشی شما حذف می‌شوند و لینک‌ها سالم می‌مانند. متن سانسورشده برای پردازش به Gemini API ارسال می‌شود و در سرور سپر بانکی ذخیره نمی‌گردد."
                     )
                     if (modeTab == 0) {
                         Text(
@@ -500,43 +604,176 @@ private fun SettingsScreen(
     modifier: Modifier,
     context: Context,
     darkMode: Boolean,
+    dnsPreset: DnsUpstreamPreset,
+    customDnsIp: String,
+    otpShieldEnabled: Boolean,
+    otp30sPauseEnabled: Boolean,
     recordsCount: Int
 ) {
-    Column(
+    var customIpDraft by remember(customDnsIp) { mutableStateOf(customDnsIp) }
+
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("حالت شب (Dark Mode)", fontWeight = FontWeight.Bold)
-                    Text("کاهش خستگی چشم در محیط‌های کم‌نور", style = MaterialTheme.typography.bodySmall)
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("حالت شب (Dark Mode)", fontWeight = FontWeight.Bold)
+                        Text("کاهش خستگی چشم در محیط‌های کم‌نور", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = darkMode,
+                        onCheckedChange = { ThreatHistoryStore.setDarkMode(context, it) }
+                    )
                 }
-                Switch(
-                    checked = darkMode,
-                    onCheckedChange = { ThreatHistoryStore.setDarkMode(context, it) }
-                )
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("مدیریت داده‌های محلی", fontWeight = FontWeight.Bold)
-                Text("تعداد رکوردهای ذخیره‌شده روی گوشی: $recordsCount", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { ThreatHistoryStore.clearAll(context) }) {
-                    Text("حذف تمام تاریخچه محلی")
+        // Configurable Upstream DNS Resolver
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("سرور DNS بالادستی فیلتر محلی", fontWeight = FontWeight.Bold)
+                    Text(
+                        "دامنه‌های امن پس از بررسی روی گوشی به سرور انتخابی زیر هدایت می‌شوند (در صورت اختلال، سرور بعدی به‌صورت خودکار جایگزین می‌شود).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    DnsUpstreamPreset.entries.forEach { preset ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = dnsPreset == preset,
+                                onClick = { ThreatHistoryStore.setDnsPreset(context, preset) }
+                            )
+                            Text(preset.labelFa, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (dnsPreset == DnsUpstreamPreset.CUSTOM) {
+                        OutlinedTextField(
+                            value = customIpDraft,
+                            onValueChange = {
+                                customIpDraft = it
+                                ThreatHistoryStore.setCustomDnsIp(context, it)
+                            },
+                            label = { Text("آدرس IP سرور DNS دلخواه (مثلاً 9.9.9.9)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                }
+            }
+        }
+
+        // Honest Limited OTP Shield Settings
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("سپر محدود و صادقانه رمز پویا (OTP)", fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("هشدار فوری «هرگز کد را ندهید»", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "هنگام دریافت اعلان رمز پویا یک یادآور فوری همراه میانبر حالت هواپیما نمایش می‌دهد.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = otpShieldEnabled,
+                            onCheckedChange = { ThreatHistoryStore.setOtpShieldEnabled(context, it) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("توقف اختیاری ۳۰ ثانیه‌ای DNS غیرایرانی", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "فقط در صورت روشن بودن فیلتر محلی DNS، درخواست‌های DNS جدید غیررسمی را ۳۰ ثانیه متوقف می‌کند (اتصال‌های باز قبلی یا Private DNS را قطع نمی‌کند).",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = otp30sPauseEnabled,
+                            onCheckedChange = { ThreatHistoryStore.setOtp30sVpnPauseEnabled(context, it) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Android 13+ Restricted Settings Help for Sideloaded APKs
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("راهنمای «تنظیمات محدودشده» اندروید ۱۳ به بالا", fontWeight = FontWeight.Bold)
+                    Text(
+                        "اگر سپر بانکی را به‌صورت مستقیم (APK) نصب کرده‌اید و اندروید اجازه فعال‌سازی «دسترسی اعلان» یا «سرویس دسترسی‌پذیری» را نداد:\n" +
+                            "۱. وارد تنظیمات گوشی > برنامه‌ها > سپر بانکی شوید.\n" +
+                            "۲. منوی سه نقطه بالای صفحه را بزنید و گزینه «اجازه تنظیمات محدودشده / Allow restricted settings» را انتخاب کنید.\n" +
+                            "۳. سپس مجدداً به صفحه دسترسی برگردید.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedButton(onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null)
+                        )
+                        runCatching { context.startActivity(intent) }
+                    }) {
+                        Text("باز کردن صفحه جزئیات برنامه سپر بانکی")
+                    }
+                }
+            }
+        }
+
+        // In-App Data Safety Summary & Privacy Policy Link
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("خلاصه ایمنی داده‌ها (Data Safety)", fontWeight = FontWeight.Bold)
+                    Text(
+                        "• داده‌های جمع‌آوری‌شده به‌طور خودکار: هیچ‌کدام (۰ بایت).\n" +
+                            "• تحلیل پیامک، لینک، APK و فیلتر محلی DNS: ۱۰۰٪ روی دستگاه.\n" +
+                            "• فیلتر محلی DNS: نام دامنه‌های امن فقط به سرور DNS بالادستی انتخابی شما ارسال می‌شود.\n" +
+                            "• تحلیل عمیق ابری: صرفاً با تأیید دستی شما، پس از حذف اطلاعات حساس روی گوشی، به سرور و Gemini API ارسال شده و ذخیره نمی‌گردد.\n" +
+                            "• تاریخچه روی گوشی: $recordsCount رکورد (قابل حذف کامل در زیر).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { openPrivacyPolicy(context) }) {
+                            Text("سیاست حریم خصوصی")
+                        }
+                        OutlinedButton(onClick = { ThreatHistoryStore.clearAll(context) }) {
+                            Text("حذف تاریخچه محلی")
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private fun openPrivacyPolicy(context: Context) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL))
+    runCatching { context.startActivity(intent) }
 }
 
 private fun isNotificationListenerEnabled(context: Context): Boolean {

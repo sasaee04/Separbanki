@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "description": "Cross-platform golden test cases executed by Vitest (Web/TS), JUnit (Android/Kotlin), and XCTest (iOS/Swift) to prevent rule drift.",
+  "cases": [
+    {
+      "id": "url-fake-shaparak-xyz",
+      "mode": "url",
+      "url": "https://shaparak-ir.xyz/pay/verify",
+      "expectedVerdicts": ["dangerous"],
+      "minScore": 80,
+      "maxScore": 100
+    },
+    {
+      "id": "url-typo-shaparok-top",
+      "mode": "url",
+      "url": "https://shaparok.top/pay",
+      "expectedVerdicts": ["dangerous"],
+      "minScore": 75,
+      "maxScore": 100
+    },
+    {
+      "id": "url-official-shaparak",
+      "mode": "url",
+      "url": "https://sep.shaparak.ir/OnlinePG/OnlinePG",
+      "expectedVerdicts": ["safe"],
+      "minScore": 0,
+      "maxScore": 10
+    },
+    {
+      "id": "url-official-sana",
+      "mode": "url",
+      "url": "https://sana.adliran.ir/Sana/Index",
+      "expectedVerdicts": ["safe"],
+      "minScore": 0,
+      "maxScore": 10
+    },
+    {
+      "id": "url-official-http-warning",
+      "mode": "url",
+      "url": "http://my.gov.ir/",
+      "expectedVerdicts": ["suspicious"],
+      "minScore": 25,
+      "maxScore": 40
+    },
+    {
+      "id": "url-shortener-b2n",
+      "mode": "url",
+      "url": "https://b2n.ir/bank-verify-ir",
+      "expectedVerdicts": ["suspicious"],
+      "minScore": 28,
+      "maxScore": 59
+    },
+    {
+      "id": "url-raw-ip-payment",
+      "mode": "url",
+      "url": "http://185.23.44.10/pay.apk",
+      "expectedVerdicts": ["dangerous"],
+      "minScore": 85,
+      "maxScore": 100
+    },
+    {
+      "id": "sms-sana-personal-sender",
+      "mode": "sms",
+      "sender": "09381249011",
+      "message": "ابلاغیه قضایی فوری: علیه شما شکواییه ثبت شده است. جهت مشاهده ابلاغیه ثنا ظرف ۲ ساعت وارد لینک شوید: https://adliran-sana.top/view",
+      "expectedVerdicts": ["dangerous"],
+      "minScore": 85,
+      "maxScore": 100
+    },
+    {
+      "id": "sms-post-micropay",
+      "mode": "sms",
+      "sender": "09198821044",
+      "message": "مشترک گرامی مرسوله پستی شما برگشت می‌خورد. برای پرداخت هزینه ۲۰۰۰ تومان وارد شوید: https://post-ir-pay.xyz/track",
+      "expectedVerdicts": ["dangerous"],
+      "minScore": 80,
+      "maxScore": 100
+    },
+    {
+      "id": "sms-saham-apk",
+      "mode": "sms",
+      "sender": "کانال اخبار",
+      "message": "فوری: مرحله جدید واریز سهام عدالت آغاز شد. همین الان فایل استعلام یارانه.apk را نصب کنید.",
+      "expectedVerdicts": ["dangerous"],
+      "minScore": 70,
+      "maxScore": 100
+    },
+    {
+      "id": "sms-legit-bank-otp",
+      "mode": "sms",
+      "sender": "BankMellat",
+      "message": "بانک ملت: رمز پویا: 482915 مبلغ 250,000 ریال. این رمز را در اختیار دیگران قرار ندهید.",
+      "expectedVerdicts": ["safe"],
+      "minScore": 0,
+      "maxScore": 10
+    },
+    {
+      "id": "apk-yarane-otp-stealer",
+      "mode": "apk",
+      "appName": "استعلام یارانه معیشتی.apk",
+      "packageName": "com.yarane.helper.fast",
+      "permissions": ["READ_SMS", "RECEIVE_SMS", "INTERNET", "BIND_ACCESSIBILITY_SERVICE"],
+      "expectedVerdicts": ["dangerous"],
+      "minScore": 90,
+      "maxScore": 100
+    },
+    {
+      "id": "apk-clean-wallet",
+      "mode": "apk",
+      "appName": "کیف پول رسمی بانکی",
+      "packageName": "ir.official.bankwallet",
+      "permissions": ["INTERNET", "CAMERA"],
+      "expectedVerdicts": ["safe"],
+      "minScore": 0,
+      "maxScore": 20
+    }
+  ]
+}

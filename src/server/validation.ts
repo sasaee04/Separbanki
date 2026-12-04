@@ -3,15 +3,24 @@ import { z } from 'zod';
 export const analyzeThreatSchema = z
   .object({
     mode: z.enum(['sms', 'url', 'apk']),
-    content: z.string().trim().max(2000).optional().default(''),
-    sender: z.string().trim().max(120).optional().default(''),
+    content: z.string().trim().max(2000, 'متن ارسالی بیش از سقف ۲٬۰۰۰ کاراکتر است.').optional().default(''),
+    sender: z.string().trim().max(120, 'طول فیلد فرستنده بیش از حد مجاز است.').optional().default(''),
     channel: z
       .enum(['پیامک', 'تلگرام', 'واتساپ', 'ایتا', 'روبیکا', 'مرورگر', 'نصب APK'])
       .optional()
       .default('پیامک'),
-    apkName: z.string().trim().max(140).optional().default(''),
-    packageName: z.string().trim().max(180).optional().default(''),
-    permissions: z.array(z.string().trim().min(1).max(80)).max(25).optional().default([]),
+    apkName: z.string().trim().max(140, 'نام فایل APK بیش از حد مجاز است.').optional().default(''),
+    packageName: z
+      .string()
+      .trim()
+      .max(180, 'شناسه بسته APK بیش از حد مجاز است.')
+      .optional()
+      .default(''),
+    permissions: z
+      .array(z.string().trim().min(1).max(80))
+      .max(25, 'تعداد مجوزهای ارسالی بیش از ۲۵ مورد مجاز نیست.')
+      .optional()
+      .default([]),
     sha256: z
       .string()
       .trim()
@@ -33,6 +42,13 @@ export const analyzeThreatSchema = z
             : 'آدرس لینک برای تحلیل ابری وارد نشده است.',
       });
     }
+    if (data.mode === 'url' && data.content.length > 512) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['content'],
+        message: 'طول آدرس لینک بیش از ۵۱۲ کاراکتر مجاز نیست.',
+      });
+    }
     if (data.mode === 'apk' && !data.apkName && data.permissions.length === 0 && !data.sha256) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -47,22 +63,43 @@ export type AnalyzeThreatInput = z.infer<typeof analyzeThreatSchema>;
 const IRAN_PHONE_REGEX = /^(?:\+98|0098|0)?9\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+const contactFieldSchema = z
+  .string()
+  .trim()
+  .min(5, 'لطفاً ایمیل یا شماره موبایل معتبر وارد کنید.')
+  .max(160, 'مقدار واردشده بیش از حد طولانی است.')
+  .refine((val) => {
+    const cleanedPhone = val.replace(/[\s-]/g, '');
+    return EMAIL_REGEX.test(val) || IRAN_PHONE_REGEX.test(cleanedPhone);
+  }, 'لطفاً یک نشانی ایمیل معتبر یا شماره موبایل ایرانی (مثلاً 09123456789) وارد کنید.');
+
 export const waitlistSchema = z
   .object({
     plan: z.enum(['free', 'family', 'enterprise']),
-    contact: z
-      .string()
-      .trim()
-      .min(5, 'لطفاً ایمیل یا شماره موبایل معتبر وارد کنید.')
-      .max(160, 'مقدار واردشده بیش از حد طولانی است.')
-      .refine((val) => {
-        const cleanedPhone = val.replace(/[\s-]/g, '');
-        return EMAIL_REGEX.test(val) || IRAN_PHONE_REGEX.test(cleanedPhone);
-      }, 'لطفاً یک نشانی ایمیل معتبر یا شماره موبایل ایرانی (مثلاً 09123456789) وارد کنید.'),
+    contact: contactFieldSchema,
   })
   .strict();
 
 export type WaitlistInput = z.infer<typeof waitlistSchema>;
+
+export const waitlistDeleteSchema = z
+  .object({
+    contact: contactFieldSchema,
+    confirmDelete: z.literal(true, {
+      error: 'برای حذف اطلاعات از لیست انتظار، تأیید صریح الزامی است.',
+    }),
+  })
+  .strict();
+
+export type WaitlistDeleteInput = z.infer<typeof waitlistDeleteSchema>;
+
+export const sessionRequestSchema = z
+  .object({
+    clientType: z.enum(['web', 'android', 'ios']).optional().default('web'),
+    powChallenge: z.string().trim().max(128).optional(),
+    powNonce: z.string().trim().max(64).optional(),
+  })
+  .strict();
 
 export const cloudAnalysisOutputSchema = z.object({
   verdict: z.enum(['safe', 'suspicious', 'dangerous']),
@@ -84,6 +121,16 @@ export interface NormalizedCloudAnalysis {
   redFlags: string[];
   recommendedAction: string;
   parseFallback: boolean;
+}
+
+export function normalizeContactForHashing(contact: string): string {
+  const trimmed = contact.trim().toLowerCase();
+  const compactPhone = trimmed.replace(/[\s-]/g, '');
+  if (IRAN_PHONE_REGEX.test(compactPhone)) {
+    const digits = compactPhone.replace(/^(?:\+98|0098|0)/, '');
+    return `+98${digits}`;
+  }
+  return trimmed;
 }
 
 export function parseGeminiAnalysisResponse(rawText: string): NormalizedCloudAnalysis {

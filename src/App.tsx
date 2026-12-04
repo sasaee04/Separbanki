@@ -31,6 +31,7 @@ import {
   serializeUserDataForExport,
   type PersistedAppState,
 } from './security/storage';
+import { refreshRulesInBackground } from './security/rulesLoader';
 import { ShieldDashboardView } from './components/ShieldDashboardView';
 import { ThreatAnalyzerView } from './components/ThreatAnalyzerView';
 import { FamilyGuardianView } from './components/FamilyGuardianView';
@@ -87,6 +88,11 @@ function SeparBankiShell() {
   useEffect(() => {
     savePersistedAppState(typeof window !== 'undefined' ? window.localStorage : null, userState);
   }, [userState]);
+
+  useEffect(() => {
+    // Non-blocking background refresh of signed shared threat rules (/api/rules)
+    void refreshRulesInBackground();
+  }, []);
 
   const demoMode = userState.settings.demoMode;
   const simpleMode = userState.settings.simpleMode;
@@ -370,7 +376,7 @@ function SeparBankiShell() {
               نسخه پیش‌نمایش وب:
             </strong>{' '}
             این نسخه پیامک، لینک و مشخصات/فایل APK را که خودتان وارد می‌کنید به‌صورت محلی در مرورگر
-            تحلیل می‌کند. محافظت خودکار روی گوشی در نسخهٔ آزمایشی اپ اندروید (شنود اعلان، فیلتر DNS و هشدار نصب APK) و افزونهٔ فیلتر پیامک iOS پیاده شده است، اما هنوز منتشر نشده‌اند؛ مسدودسازی واقعی نصب APK، OTP Shield، مدل TFLite/ONNX و SDK بانکی هنوز وجود ندارد.
+            تحلیل می‌کند. محافظت خودکار روی گوشی در نسخهٔ آزمایشی اپ اندروید (شنود اعلان، فیلتر محلی DNS با پشتیبانی IPv4/IPv6، هشدار و ممیزی پس‌ازنصب APK و یادآور محدود رمز پویا) و افزونهٔ فیلتر پیامک فرستندگان ناشناس iOS پیاده شده اما هنوز منتشر نشده‌اند؛ مسدودسازی پنهان نصب APK، قطع کامل شبکه در OTP، مدل TFLite/ONNX و SDK بانکی وجود ندارد.
           </div>
         </div>
 

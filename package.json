@@ -6,7 +6,10 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.js",
+    "rules:sync": "tsx scripts/sync-rules.ts",
+    "rules:sign": "tsx scripts/sign-rules.ts",
+    "waitlist:export": "tsx scripts/export-waitlist.ts",
+    "build": "npm run rules:sync && vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.js",
     "start": "cross-env NODE_ENV=production node dist-server/server.js",
     "test": "vitest run",
     "preview": "vite preview",

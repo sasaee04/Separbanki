@@ -11,6 +11,19 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+enum class DnsUpstreamPreset(val id: String, val labelFa: String, val defaultServers: List<String>) {
+    SYSTEM_ISP("SYSTEM_ISP", "DNS پیش‌فرض سیستم / اپراتور (توصیه‌شده)", emptyList()),
+    CLOUDFLARE("CLOUDFLARE", "کلودفلر (1.1.1.1 / 1.0.0.1)", listOf("1.1.1.1", "1.0.0.1")),
+    GOOGLE("GOOGLE", "گوگل (8.8.8.8 / 8.8.4.4)", listOf("8.8.8.8", "8.8.4.4")),
+    QUAD9("QUAD9", "کواد۹ ضد بدافزار (9.9.9.9)", listOf("9.9.9.9", "149.112.112.112")),
+    CUSTOM("CUSTOM", "سرور DNS دلخواه", emptyList());
+
+    companion object {
+        fun fromId(raw: String?): DnsUpstreamPreset =
+            entries.firstOrNull { it.id == raw } ?: SYSTEM_ISP
+    }
+}
+
 data class ThreatRecord(
     val id: String,
     val timestamp: String,
@@ -22,13 +35,20 @@ data class ThreatRecord(
 )
 
 /**
- * Local-only SharedPreferences store for user analysis history and UI preferences.
+ * Local-only SharedPreferences store for user analysis history and security settings.
  * No data is uploaded to any server automatically.
  */
 object ThreatHistoryStore {
     private const val PREFS_NAME = "separ_banki_local_store_v1"
     private const val KEY_RECORDS = "records_json"
     private const val KEY_DARK_MODE = "dark_mode"
+    private const val KEY_DNS_PRESET = "dns_upstream_preset"
+    private const val KEY_CUSTOM_DNS = "custom_dns_ip"
+    private const val KEY_OTP_SHIELD = "otp_shield_enabled"
+    private const val KEY_OTP_30S_VPN_PAUSE = "otp_30s_vpn_pause_enabled"
+    private const val KEY_DISCLOSURE_NOTIF = "disclosure_notif_accepted"
+    private const val KEY_DISCLOSURE_VPN = "disclosure_vpn_accepted"
+    private const val KEY_DISCLOSURE_A11Y = "disclosure_a11y_accepted"
     private const val MAX_RECORDS = 150
 
     private val _records = MutableStateFlow<List<ThreatRecord>>(emptyList())
@@ -36,6 +56,18 @@ object ThreatHistoryStore {
 
     private val _darkMode = MutableStateFlow(false)
     val darkMode: StateFlow<Boolean> = _darkMode.asStateFlow()
+
+    private val _dnsPreset = MutableStateFlow(DnsUpstreamPreset.SYSTEM_ISP)
+    val dnsPreset: StateFlow<DnsUpstreamPreset> = _dnsPreset.asStateFlow()
+
+    private val _customDnsIp = MutableStateFlow("")
+    val customDnsIp: StateFlow<String> = _customDnsIp.asStateFlow()
+
+    private val _otpShieldEnabled = MutableStateFlow(true)
+    val otpShieldEnabled: StateFlow<Boolean> = _otpShieldEnabled.asStateFlow()
+
+    private val _otp30sVpnPauseEnabled = MutableStateFlow(false)
+    val otp30sVpnPauseEnabled: StateFlow<Boolean> = _otp30sVpnPauseEnabled.asStateFlow()
 
     @Volatile
     private var initialized = false
@@ -47,6 +79,10 @@ object ThreatHistoryStore {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             _darkMode.value = prefs.getBoolean(KEY_DARK_MODE, false)
             _records.value = parseRecords(prefs.getString(KEY_RECORDS, null))
+            _dnsPreset.value = DnsUpstreamPreset.fromId(prefs.getString(KEY_DNS_PRESET, null))
+            _customDnsIp.value = prefs.getString(KEY_CUSTOM_DNS, "").orEmpty()
+            _otpShieldEnabled.value = prefs.getBoolean(KEY_OTP_SHIELD, true)
+            _otp30sVpnPauseEnabled.value = prefs.getBoolean(KEY_OTP_30S_VPN_PAUSE, false)
             initialized = true
         }
     }
@@ -78,21 +114,58 @@ object ThreatHistoryStore {
     fun setDarkMode(context: Context, enabled: Boolean) {
         init(context)
         _darkMode.value = enabled
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_DARK_MODE, enabled)
-            .apply()
+        prefs(context).edit().putBoolean(KEY_DARK_MODE, enabled).apply()
+    }
+
+    fun setDnsPreset(context: Context, preset: DnsUpstreamPreset) {
+        init(context)
+        _dnsPreset.value = preset
+        prefs(context).edit().putString(KEY_DNS_PRESET, preset.id).apply()
+    }
+
+    fun setCustomDnsIp(context: Context, ip: String) {
+        init(context)
+        val cleaned = ip.trim()
+        _customDnsIp.value = cleaned
+        prefs(context).edit().putString(KEY_CUSTOM_DNS, cleaned).apply()
+    }
+
+    fun setOtpShieldEnabled(context: Context, enabled: Boolean) {
+        init(context)
+        _otpShieldEnabled.value = enabled
+        prefs(context).edit().putBoolean(KEY_OTP_SHIELD, enabled).apply()
+    }
+
+    fun setOtp30sVpnPauseEnabled(context: Context, enabled: Boolean) {
+        init(context)
+        _otp30sVpnPauseEnabled.value = enabled
+        prefs(context).edit().putBoolean(KEY_OTP_30S_VPN_PAUSE, enabled).apply()
+    }
+
+    fun isDisclosureAccepted(context: Context, feature: String): Boolean {
+        val key = when (feature) {
+            "notif" -> KEY_DISCLOSURE_NOTIF
+            "vpn" -> KEY_DISCLOSURE_VPN
+            "a11y" -> KEY_DISCLOSURE_A11Y
+            else -> return false
+        }
+        return prefs(context).getBoolean(key, false)
+    }
+
+    fun markDisclosureAccepted(context: Context, feature: String) {
+        val key = when (feature) {
+            "notif" -> KEY_DISCLOSURE_NOTIF
+            "vpn" -> KEY_DISCLOSURE_VPN
+            "a11y" -> KEY_DISCLOSURE_A11Y
+            else -> return
+        }
+        prefs(context).edit().putBoolean(key, true).apply()
     }
 
     fun clearAll(context: Context) {
         init(context)
         _records.value = emptyList()
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove(KEY_RECORDS)
-            .apply()
+        prefs(context).edit().remove(KEY_RECORDS).apply()
     }
 
     fun exportAsJson(): String {
@@ -117,6 +190,9 @@ object ThreatHistoryStore {
         return root.toString(2)
     }
 
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
     private fun saveRecords(context: Context, list: List<ThreatRecord>) {
         val arr = JSONArray()
         for (rec in list) {
@@ -132,11 +208,7 @@ object ThreatHistoryStore {
                 }
             )
         }
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_RECORDS, arr.toString())
-            .apply()
+        prefs(context).edit().putString(KEY_RECORDS, arr.toString()).apply()
     }
 
     private fun parseRecords(raw: String?): List<ThreatRecord> {

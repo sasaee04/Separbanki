@@ -27,6 +27,7 @@ import {
   type ThreatVerdict,
 } from '../security/analyzer';
 import { sha256FromFile } from '../security/hash';
+import { postAuthenticatedCloudAnalysis } from '../security/cloudSession';
 import { redactPersonalData } from '../security/redact';
 import { APK_PRESETS, SMS_PRESETS, URL_PRESETS, type ThreatLogEntry } from '../data/seedData';
 import type { EducationTryPayload } from './EducationView';
@@ -253,11 +254,7 @@ export function ThreatAnalyzerView({
                 consentConfirmed: true as const,
               };
 
-      const res = await fetch('/api/analyze-threat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const res = await postAuthenticatedCloudAnalysis(payload);
 
       const data = (await res.json()) as CloudAiResult & { error?: string };
       if (!res.ok) {

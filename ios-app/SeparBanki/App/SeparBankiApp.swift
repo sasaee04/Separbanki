@@ -9,6 +9,9 @@ struct SeparBankiApp: App {
             ContentView(darkMode: $darkMode)
                 .environment(\.layoutDirection, .rightToLeft)
                 .preferredColorScheme(darkMode ? .dark : .light)
+                .task {
+                    await RulesRepository.refreshInBackground()
+                }
         }
     }
 }

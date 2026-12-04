@@ -14,6 +14,12 @@ struct ContentView: View {
     @State private var cloudResult: CloudAnalysisResponse?
     @State private var cloudError: String?
 
+    private var privacyPolicyUrl: URL {
+        let raw = (Bundle.main.object(forInfoDictionaryKey: "SEPAR_PRIVACY_POLICY_URL") as? String)
+            ?? "https://separbanki.ir/#privacy"
+        return URL(string: raw) ?? URL(string: "https://separbanki.ir/#privacy")!
+    }
+
     var body: some View {
         TabView {
             analyzerTab
@@ -45,7 +51,7 @@ struct ContentView: View {
     private var analyzerTab: some View {
         NavigationStack {
             Form {
-                Section("نوع بررسی (۱۰۰٪ محلی روی آیفون)") {
+                Section("نوع بررسی (۱۰۰٪ محلی روی آیفون · قوانین نسخه \(RulesRepository.activeRules.version))") {
                     Picker("نوع", selection: $mode) {
                         Text("پیامک").tag(0)
                         Text("لینک / درگاه").tag(1)
@@ -119,13 +125,30 @@ struct ContentView: View {
     private var smsFilterGuideTab: some View {
         NavigationStack {
             List {
-                Section("فعال‌سازی فیلتر خودکار پیامک در iOS") {
+                Section("محدودیت صادقانه فیلتر پیامک در iOS") {
+                    Text("طبق طراحی امنیتی سیستم‌عامل iOS، افزونه «فیلتر پیامک سپر بانکی» فقط پیامک‌های SMS و MMS دریافتی از فرستنده‌های ناشناس (خارج از مخاطبین) را بررسی کرده و موارد پرخطر را به پوشه Junk منتقل می‌کند.")
+                        .font(.footnote)
+                    Text("این افزونه به پیام‌های iMessage، مخاطبین ذخیره‌شده یا پیام‌رسان‌هایی مانند تلگرام، ایتا، واتساپ و روبیکا دسترسی ندارد؛ برای بررسی آن‌ها متن یا لینک را در تب «تحلیلگر» کپی کنید.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("افزونه سافاری یا فیلتر شبکه (Network Extension) در این نسخه پیاده‌سازی نشده است.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("نحوه فعال‌سازی (گام‌به‌گام)") {
                     Text("۱. وارد تنظیمات آیفون (Settings) شوید.")
-                    Text("۲. بخش Messages سپس Unknown & Spam را باز کنید.")
+                    Text("۲. بخش Apps > Messages سپس Unknown & Spam را باز کنید.")
                     Text("۳. گزینه Filter Unknown Senders را روشن کرده و «فیلتر پیامک سپر بانکی» را انتخاب نمایید.")
                 }
+
+                Section("نکته کاربردی: گزارش پیامک مزاحم (Report Junk)") {
+                    Text("اگر پیامک فیشینگ دریافت کردید، علاوه بر جابه‌جایی به پوشه Junk، گزینه Report Junk را در اپلیکیشن Messages لمس کنید تا پیامک حذف و به اپراتور/اپل گزارش شود.")
+                        .font(.footnote)
+                }
+
                 Section("حریم خصوصی در افزونه پیامک اپل") {
-                    Text("افزونه ILMessageFilterExtension سپر بانکی به‌صورت ۱۰۰٪ آفلاین روی آیفون اجرا می‌شود و هیچ پیامکی را به سرور ارسال نمی‌کند.")
+                    Text("افزونه ILMessageFilterExtension سپر بانکی ۱۰۰٪ آفلاین روی آیفون اجرا می‌شود و طبق محدودیت سیستمی اپل هیچ دسترسی به اینترنت ندارد؛ متن پیامک هرگز از آیفون خارج نمی‌شود.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -155,10 +178,11 @@ struct ContentView: View {
         NavigationStack {
             Form {
                 Toggle("حالت شب (Dark Mode)", isOn: $darkMode)
-                Section("درباره حریم خصوصی") {
-                    Text("تحلیل محلی بدون اینترنت روی آیفون انجام می‌شود. تحلیل ابری اختیاری است و پیش از ارسال، اطلاعات شخصی روی دستگاه سانسور می‌شوند.")
+                Section("درباره حریم خصوصی و وضعیت نسخه") {
+                    Text("این نسخه آزمایشی (منتشرنشده در App Store) است. تحلیل محلی و فیلتر پیامک ۱۰۰٪ روی آیفون انجام می‌شوند. تحلیل ابری اختیاری است و پیش از ارسال، اطلاعات شخصی روی دستگاه سانسور شده و پس از پردازش در Gemini API روی سرور سپر بانکی ذخیره نمی‌شوند.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    Link("مطالعه سیاست حریم خصوصی سپر بانکی", destination: privacyPolicyUrl)
                 }
             }
             .navigationTitle("تنظیمات")
@@ -171,7 +195,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("تأیید ارسال به تحلیل عمیق ابری")
                     .font(.headline)
-                Text("پیش از ارسال به سرور، شماره کارت، شبا، تلفن، کد ملی، رمز پویا، مبالغ و نام‌های قابل تشخیص روی آیفون شما حذف می‌شوند و لینک‌ها سالم می‌مانند.")
+                Text("پیش از ارسال به سرور، شماره کارت، شبا، تلفن، کد ملی، رمز پویا، مبالغ و نام‌های قابل تشخیص روی آیفون شما حذف می‌شوند و لینک‌ها سالم می‌مانند. متن سانسورشده در سرور ذخیره نمی‌شود.")
                     .font(.footnote)
 
                 if mode == 0 {

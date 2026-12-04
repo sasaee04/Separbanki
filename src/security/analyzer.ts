@@ -1,5 +1,9 @@
-import { BRAND_KEYWORDS, OFFICIAL_TRUSTED_DOMAINS } from '../data/trustedDomains';
 import { computeLocalFingerprint } from './hash';
+import {
+  BUNDLED_RULES,
+  getActiveRules,
+  type ApkPermissionWeightRule,
+} from './rulesLoader';
 
 export type ThreatVerdict = 'safe' | 'suspicious' | 'dangerous';
 
@@ -27,6 +31,7 @@ export interface LocalAnalysisResult {
   localFingerprint: string;
   extractedUrls: string[];
   latencyMs: number;
+  rulesVersion: number;
 }
 
 export interface ShieldLayerState {
@@ -48,140 +53,8 @@ export interface OverallProtectionSummary {
   description: string;
 }
 
-const SUSPICIOUS_TLDS = [
-  '.xyz',
-  '.top',
-  '.online',
-  '.site',
-  '.click',
-  '.club',
-  '.shop',
-  '.buzz',
-  '.tk',
-  '.ml',
-  '.ga',
-  '.cf',
-  '.gq',
-  '.icu',
-  '.vip',
-  '.work',
-];
-
-const SHORTENER_DOMAINS = [
-  'bit.ly',
-  'tinyurl.com',
-  'yun.ir',
-  'b2n.ir',
-  'cutt.ly',
-  't.ly',
-  'is.gd',
-  'zil.ink',
-];
-
-const URGENCY_PATTERNS: Array<{ regex: RegExp; label: string; detail: string; weight: number }> = [
-  {
-    regex: /(مسدود|تعلیق|بسته\s*خواهد\s*شد|قطع\s*می[\u200c\s]?شود|ابطال\s*کارت|بلوکه)/,
-    label: 'ایجاد ترس و تهدید به مسدودی حساب',
-    detail:
-      'کلاهبرداران با تهدید به مسدود شدن فوری حساب یا کارت بانکی فرصت فکر کردن را از کاربر می‌گیرند.',
-    weight: 32,
-  },
-  {
-    regex: /(فوری|ظرف\s*\d+\s*ساعت|تا\s*امشب|آخرین\s*مهلت|اخطار\s*نهایی|همین\s*الان)/,
-    label: 'فشار زمانی و فوریت مصنوعی',
-    detail: 'استفاده از عبارت‌های عجولانه نشانه کلاسیک مهندسی اجتماعی در پیامک‌های جعلی است.',
-    weight: 22,
-  },
-  {
-    regex: /(ابلاغیه|ثنا|شکواییه|احضاریه|قوه\s*قضاییه|دادگاه|پرونده\s*قضایی)/,
-    label: 'جعل ابلاغیه قضایی (ثنا)',
-    detail:
-      'ابلاغیه‌های واقعی ثنا هرگز همراه لینک مستقیم پرداخت یا دانلود فایل APK از شماره شخصی ارسال نمی‌شوند.',
-    weight: 30,
-  },
-  {
-    regex: /(سهام\s*عدالت|یارانه|کالابرگ|واریز\s*سود|حمایت\s*معیشتی|بسته\s*پستی|مرسوله\s*پستی)/,
-    label: 'طعمه مالی یا بسته پستی',
-    detail:
-      'وعده دریافت سود سهام عدالت، یارانه جدید یا پیگیری مرسوله پستی رایج‌ترین طعمه سرقت بانکی است.',
-    weight: 26,
-  },
-  {
-    regex:
-      /(رمز\s*پویا|رمز\s*دوم|cvv2|شماره\s*کارت|اطلاعات\s*کارت|۲۰۰۰\s*تومان|۵۰۰۰\s*تومان|هزینه\s*ثبت)/,
-    label: 'درخواست اطلاعات بانکی یا پرداخت خرد جعلی',
-    detail:
-      'درخواست پرداخت مبلغ ناچیز (مثلاً ۲ یا ۵ هزار تومان) برای کشاندن کاربر به درگاه جعلی شاپرک طراحی می‌شود.',
-    weight: 28,
-  },
-  {
-    regex: /(\.apk|نصب\s*برنامه|فایل\s*نصب|اپلیکیشن\s*را\s*نصب)/i,
-    label: 'دعوت به نصب فایل APK خارج از فروشگاه رسمی',
-    detail:
-      'نصب فایل APK از پیام‌رسان‌ها می‌تواند بدافزار سرقت پیامک رمز پویا را فعال کند.',
-    weight: 35,
-  },
-];
-
-export const DANGEROUS_APK_PERMISSIONS: Record<
-  string,
-  { titleFa: string; riskWeight: number; reason: string; critical: boolean }
-> = {
-  READ_SMS: {
-    titleFa: 'خواندن پیامک‌ها (READ_SMS)',
-    riskWeight: 42,
-    reason: 'امکان خواندن مخفیانه پیامک‌های رمز پویا (OTP) و تراکنش‌های بانکی.',
-    critical: true,
-  },
-  RECEIVE_SMS: {
-    titleFa: 'شنود لحظه‌ای پیامک ورودی (RECEIVE_SMS)',
-    riskWeight: 35,
-    reason: 'دریافت فوری پیامک بانکی پیش از آنکه کاربر متوجه شود.',
-    critical: true,
-  },
-  SEND_SMS: {
-    titleFa: 'ارسال خودکار پیامک (SEND_SMS)',
-    riskWeight: 30,
-    reason: 'انتشار لینک آلوده به تمام مخاطبین گوشی شما بدون اطلاع.',
-    critical: true,
-  },
-  BIND_ACCESSIBILITY_SERVICE: {
-    titleFa: 'سرویس دسترسی‌پذیری (Accessibility)',
-    riskWeight: 45,
-    reason: 'کنترل کامل صفحه گوشی، خواندن رمزها و کلیک خودکار روی دکمه‌ها بدون دخالت کاربر.',
-    critical: true,
-  },
-  SYSTEM_ALERT_WINDOW: {
-    titleFa: 'نمایش روی برنامه‌های دیگر (Overlay)',
-    riskWeight: 28,
-    reason: 'ساخت صفحه جعلی روی همراه بانک برای سرقت نام کاربری و رمز.',
-    critical: true,
-  },
-  REQUEST_INSTALL_PACKAGES: {
-    titleFa: 'نصب برنامه‌های دیگر (Install Packages)',
-    riskWeight: 24,
-    reason: 'دانلود و نصب پنهانی بدافزارهای ثانویه روی گوشی.',
-    critical: false,
-  },
-  READ_CONTACTS: {
-    titleFa: 'دسترسی به مخاطبین (Contacts)',
-    riskWeight: 12,
-    reason: 'جمع‌آوری شماره اعضای خانواده برای ارسال پیام‌های فیشینگ هدفمند.',
-    critical: false,
-  },
-  INTERNET: {
-    titleFa: 'دسترسی به اینترنت (Internet)',
-    riskWeight: 4,
-    reason: 'دسترسی عادی، اما در کنار خواندن پیامک باعث ارسال رمز پویا به سرور مهاجم می‌شود.',
-    critical: false,
-  },
-  CAMERA: {
-    titleFa: 'دوربین (Camera)',
-    riskWeight: 3,
-    reason: 'دسترسی معمول برای اسکن بارکد یا کارت در اپلیکیشن‌های معتبر.',
-    critical: false,
-  },
-};
+export const DANGEROUS_APK_PERMISSIONS: Record<string, ApkPermissionWeightRule> =
+  BUNDLED_RULES.apkPermissionWeights;
 
 export function extractUrlsFromText(text: string): string[] {
   const urlRegex = /(?:https?:\/\/)?(?:www\.)?[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:\/[^\s،؛]*)?/gi;
@@ -233,7 +106,8 @@ export function isOfficialTrustedDomain(
   hostname: string,
 ): { trusted: boolean; entity: string | null } {
   const normalized = hostname.toLowerCase().replace(/^www\./, '');
-  for (const item of OFFICIAL_TRUSTED_DOMAINS) {
+  const { trustedDomains } = getActiveRules().bundle;
+  for (const item of trustedDomains) {
     if (normalized === item.domain || normalized.endsWith(`.${item.domain}`)) {
       return { trusted: true, entity: item.entity };
     }
@@ -247,8 +121,16 @@ function scoreToVerdict(score: number): ThreatVerdict {
   return 'safe';
 }
 
+function normalizePermissionKey(perm: string): string {
+  const trimmed = perm.trim();
+  const prefix = 'android.permission.';
+  return trimmed.startsWith(prefix) ? trimmed.slice(prefix.length) : trimmed;
+}
+
 export function analyzeUrlLocally(rawUrl: string): LocalAnalysisResult {
   const start = Date.now();
+  const active = getActiveRules();
+  const { bundle } = active;
   const normalized = normalizeHostname(rawUrl);
   const signals: ThreatSignal[] = [];
   let impersonatedEntity: string | null = null;
@@ -274,6 +156,7 @@ export function analyzeUrlLocally(rawUrl: string): LocalAnalysisResult {
       localFingerprint: computeLocalFingerprint(rawUrl),
       extractedUrls: [],
       latencyMs: Math.max(2, Date.now() - start),
+      rulesVersion: bundle.version,
     };
   }
 
@@ -318,12 +201,13 @@ export function analyzeUrlLocally(rawUrl: string): LocalAnalysisResult {
       localFingerprint: computeLocalFingerprint(hostname),
       extractedUrls: [fullUrl],
       latencyMs: Math.max(2, Date.now() - start),
+      rulesVersion: bundle.version,
     };
   }
 
   let riskScore = 0;
 
-  for (const brand of BRAND_KEYWORDS) {
+  for (const brand of bundle.brandKeywords) {
     if (hostname.includes(brand.keyword)) {
       impersonatedEntity = brand.entity;
       signals.push({
@@ -339,13 +223,7 @@ export function analyzeUrlLocally(rawUrl: string): LocalAnalysisResult {
 
   if (!impersonatedEntity) {
     const mainLabel = hostname.split('.')[0] ?? '';
-    const coreTargets = [
-      { label: 'shaparak', entity: 'شبکه شاپرک', official: 'shaparak.ir' },
-      { label: 'adliran', entity: 'سامانه ثنا', official: 'adliran.ir' },
-      { label: 'sahamedalat', entity: 'سهام عدالت', official: 'sahamedalat.ir' },
-      { label: 'digikala', entity: 'دیجی‌کالا', official: 'digikala.com' },
-    ];
-    for (const target of coreTargets) {
+    for (const target of bundle.coreTypoTargets) {
       const dist = levenshteinDistance(mainLabel, target.label);
       if (dist > 0 && dist <= 2) {
         impersonatedEntity = target.entity;
@@ -361,7 +239,7 @@ export function analyzeUrlLocally(rawUrl: string): LocalAnalysisResult {
     }
   }
 
-  const matchedTld = SUSPICIOUS_TLDS.find((tld) => hostname.endsWith(tld));
+  const matchedTld = bundle.suspiciousTlds.find((tld) => hostname.endsWith(tld));
   if (matchedTld) {
     signals.push({
       code: 'HIGH_RISK_TLD',
@@ -372,7 +250,7 @@ export function analyzeUrlLocally(rawUrl: string): LocalAnalysisResult {
     riskScore += 30;
   }
 
-  if (SHORTENER_DOMAINS.some((s) => hostname === s || hostname.endsWith(`.${s}`))) {
+  if (bundle.shorteners.some((s) => hostname === s || hostname.endsWith(`.${s}`))) {
     signals.push({
       code: 'URL_SHORTENER',
       label: 'لینک کوتاه‌شده برای مخفی کردن مقصد واقعی',
@@ -458,11 +336,13 @@ export function analyzeUrlLocally(rawUrl: string): LocalAnalysisResult {
     localFingerprint: computeLocalFingerprint(hostname),
     extractedUrls: [fullUrl],
     latencyMs: Math.max(2, Date.now() - start),
+    rulesVersion: bundle.version,
   };
 }
 
 export function analyzeSmsLocally(message: string, sender = ''): LocalAnalysisResult {
   const start = Date.now();
+  const active = getActiveRules();
   const text = message.trim();
   const normalizedSender = sender.trim();
   const signals: ThreatSignal[] = [];
@@ -482,10 +362,10 @@ export function analyzeSmsLocally(message: string, sender = ''): LocalAnalysisRe
     riskScore += 38;
   }
 
-  for (const pattern of URGENCY_PATTERNS) {
+  for (const pattern of active.urgencyRegexes) {
     if (pattern.regex.test(text)) {
       signals.push({
-        code: `SMS_${signals.length + 1}`,
+        code: pattern.id,
         label: pattern.label,
         detail: pattern.detail,
         weight: pattern.weight,
@@ -602,6 +482,7 @@ export function analyzeSmsLocally(message: string, sender = ''): LocalAnalysisRe
     localFingerprint: computeLocalFingerprint(`${normalizedSender}|${text.slice(0, 64)}`),
     extractedUrls,
     latencyMs: Math.max(2, Date.now() - start),
+    rulesVersion: active.bundle.version,
   };
 }
 
@@ -611,14 +492,16 @@ export function analyzeApkLocally(
   permissions: string[],
 ): LocalAnalysisResult {
   const start = Date.now();
+  const active = getActiveRules();
+  const permMap = active.bundle.apkPermissionWeights;
   const signals: ThreatSignal[] = [];
   let riskScore = 0;
 
-  const uniquePerms = Array.from(new Set(permissions));
+  const uniquePerms = Array.from(new Set(permissions.map(normalizePermissionKey)));
   let criticalCount = 0;
 
   for (const perm of uniquePerms) {
-    const info = DANGEROUS_APK_PERMISSIONS[perm];
+    const info = permMap[perm];
     if (info) {
       if (info.critical) criticalCount += 1;
       if (info.riskWeight >= 10) {
@@ -659,7 +542,7 @@ export function analyzeApkLocally(
     riskScore += 28;
   }
 
-  const baitMatch = /(یارانه|ثنا|ابلاغیه|سهام\s*عدالت|پست|همسر|صیغه|فیلترشکن|کالابرگ)/.test(appName);
+  const baitMatch = active.apkBaitRegex.test(appName);
   let impersonatedEntity: string | null = null;
   if (baitMatch && criticalCount > 0) {
     impersonatedEntity = 'اپلیکیشن جعلی با نام خدمات عمومی/دولتی';
@@ -719,6 +602,7 @@ export function analyzeApkLocally(
     ),
     extractedUrls: [],
     latencyMs: Math.max(2, Date.now() - start),
+    rulesVersion: active.bundle.version,
   };
 }
 
